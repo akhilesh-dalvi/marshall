@@ -1,0 +1,75 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { Mood, Smack } from "./extras";
+import type { Stage } from "./stage";
+
+const SHOWER = 14;
+
+export type Shower = { emoji: string; id: number; at: { x: number; y: number } };
+
+/**
+ * Marshall, who lives on top of the calendar and follows the pointer.
+ * `today` is the emoji of an important day, dropped when the calendar opens
+ * on it; `shower` has him tap a date, and its emojis fall, whenever its `id` changes.
+ */
+export function MarshallLayer({ today, shower }: { today?: string; shower: Shower }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const emojis = useRef<HTMLDivElement>(null);
+  const mood = useRef<HTMLDivElement>(null);
+  const smack = useRef<SVGSVGElement>(null);
+  const [stage, setStage] = useState<Stage | null>(null);
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let live: Stage | null = null;
+    let gone = false;
+    const fit = () => {
+      const { innerWidth, innerHeight } = window;
+      // On a phone the toolbar fills the bottom edge, so things land on top of it.
+      const toolbar = document.querySelector(".toolbar")?.getBoundingClientRect().top ?? innerHeight;
+      live?.resize(innerWidth, innerHeight, innerHeight > innerWidth ? toolbar - 4 : innerHeight - 10);
+    };
+    const arrive = async () => {
+      // Three.js and Matter.js are only fetched once the calendar has loaded.
+      const { Stage } = await import("./stage");
+      if (gone || !canvas.current || !emojis.current || !mood.current || !smack.current) return;
+      const next = await Stage.create(canvas.current, emojis.current, { mood: mood.current, smack: smack.current });
+      if (gone) return next.dispose();
+      live = next;
+      fit();
+      setStage(next);
+    };
+    // Without 3D the calendar simply has no cat.
+    const start = () => void arrive().catch(() => {});
+    if (document.readyState === "complete") start();
+    else window.addEventListener("load", start, { once: true });
+    window.addEventListener("resize", fit);
+    return () => {
+      gone = true;
+      window.removeEventListener("load", start);
+      window.removeEventListener("resize", fit);
+      live?.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (stage && today) stage.shower(Array(SHOWER).fill(today));
+  }, [stage, today]);
+
+  useEffect(() => {
+    if (stage && shower.id) stage.tapDate(Array(SHOWER).fill(shower.emoji), shower.at);
+  }, [stage, shower]);
+
+  return (
+    <>
+      <div ref={emojis} className="emojis" aria-hidden="true" />
+      <div className="marshall" aria-hidden="true">
+        <canvas ref={canvas} />
+        <Mood ref={mood} />
+        <Smack ref={smack} />
+      </div>
+    </>
+  );
+}

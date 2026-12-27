@@ -1,0 +1,764 @@
+import { GROUND, Marshall, REACH, VIEW, onScreen, type Action } from "./cat";
+import { Emojis, type Piece } from "./emojis";
+import { SMACK, SMACK_TIME } from "./extras";
+import { Gestures } from "./gestures";
+import { press } from "./press";
+import { Voice } from "./voice";
+import { Zoomies } from "./zoomies";
+
+const RUN = 4.2; // cat units a second
+/** His sprint, in pixels a second for each pixel of his size: a wide screen in about a second. */
+const SPRINT = 13.5;
+/** Seconds after the pointer stops before he turns round to look at you. */
+const TURN_AFTER = 0.3;
+
+/** Seconds without moving the pointer before he sits, then meows, then falls asleep. */
+const SIT_AFTER = 1.4;
+/** He asks for attention, and once more if that didn't work. */
+const MEOW_AFTER = [3, 10];
+const SLEEP_AFTER = 15;
+/** Seconds between any two meows, so they never pile up. */
+const MEOW_GAP = 4;
+/** Seconds of stillness, at least and at most, before the zoomies strike, then between them. */
+const FIRST_ZOOMIES = [12, 28];
+const NEXT_ZOOMIES = [25, 60];
+/** Then he has worn himself out, until the pointer moves again. */
+const MOST_ZOOMIES = 4;
+/** Seconds the emojis are left alone before he can't stand the mess. */
+const TIDY_AFTER = 10;
+/** How far he is turned from side-on when he stands still, in radians. */
+const POSE = 0.85;
+
+type Point = { x: number; y: number };
+type Paw = "L" | "R" | "both";
+
+const between = ([least, most]: number[]) => least + Math.random() * (most - least);
+
+const isPat = (action: Action) => action === "pat" || action === "both";
+
+export type Effects = { mood: HTMLElement; smack: SVGElement };
+
+/**
+ * Marshall on the page: he runs after the pointer, pats what you click, drags
+ * emojis about, falls over if you shake him, naps when you stop, and clears
+ * the emojis away once you are done with them.
+ */
+export class Stage {
+  readonly emojis: Emojis;
+
+  private unit = 120;
+  private width = 0;
+  private floor = 0;
+  /** The spot he stands on, in pixels. */
+  private at: Point = { x: 0, y: 0 };
+  private speed = 0;
+  /** His speed across the ground, in cat units a second: x right, z towards you. */
+  private velocity = { x: 0, z: 0 };
+  /** Running after the pointer, rather than standing beside it. */
+  private chasing = false;
+  /** He has reached the pointer, and it hasn't moved since. */
+  private caught = false;
+  /** Pointing at something that has its own use for a click. */
+  private busy = false;
+  /**
+   * Where he last stood as he means to, beside the pointer. Only there can it be
+   * pointing at him; when he runs up to it, it is just in the way.
+   */
+  private post: Point | null = null;
+  /** The click under way was on him, so nothing behind him should get it. */
+  private petted = false;
+  /** How fast the pointer is going, in pixels a second, to run just ahead of it. */
+  private drift: Point = { x: 0, y: 0 };
+  private moved = 0;
+  /** The side he faces: 1 is right. */
+  private side: 1 | -1 = 1;
+  private goal: (Point & { speed: number; done: () => void }) | null = null;
+  private pointer: Point | null = null;
+  /** Seconds since the pointer last moved. */
+  private still = 0;
+  private gestures = new Gestures();
+  private voice = new Voice();
+  /** The last thing he did that his voice was told about. */
+  private heard: Action = "stand";
+  /** Seconds until he can fall over, or purr, again. */
+  private rest = 0;
+  /** Seconds until he can meow again. */
+  private quiet = 0;
+  /** How often he has asked since the pointer last moved. */
+  private asked = 0;
+  /** Zoomies: seconds until the next ones, how many he has had, and where he is off to. */
+  private itch = between(FIRST_ZOOMIES);
+  private zoomies = 0;
+  private wild: Zoomies | null = null;
+  /** Where he ends up, beside the pointer. */
+  private den: Point = { x: 0, y: 0 };
+  private denSide: 1 | -1 = 1;
+  /** A click he is still running to, and which paw it wants. */
+  private pounce: Paw | null = null;
+  private lastPress = -Infinity;
+  /** The toolbar's top edge, while the pointer is over it. */
+  private perch: number | null = null;
+  /** Where to go back to after pressing a button for a finger. */
+  private home: Point | null = null;
+  /** Emojis waiting for his paw to land on their date. */
+  private waiting: string[] = [];
+  private lastPat = -Infinity;
+  /** An emoji he has been sent to get. */
+  private fetching: Piece | null = null;
+  private lastScroll = 0;
+  private cleaning = false;
+  private sweeping = false;
+  private frame = 0;
+  private last = 0;
+  private timers = new Set<{ left: number; done: () => void }>();
+  /** Changes whenever he is told to do something else, which ends the old job. */
+  private job = 0;
+
+  static async create(canvas: HTMLCanvasElement, layer: HTMLElement, effects: Effects) {
+    return new Stage(await Marshall.create(canvas), canvas, layer, effects);
+  }
+
+  private constructor(private cat: Marshall, private canvas: HTMLCanvasElement, layer: HTMLElement, private effects: Effects) {
+    this.emojis = new Emojis(layer);
+    let putDown: Piece | null = null;
+    this.emojis.onGrab = () => {
+      // You want to play, so tidying can wait.
+      if (this.cleaning) this.stopCleaning();
+      putDown = this.emojis.carried?.piece ?? null;
+      this.letGo();
+    };
+    this.emojis.onTap = (piece) => {
+      // Clicking the one he was dragging takes it off him.
+      if (piece !== putDown) this.fetching = piece;
+    };
+    this.cat.onHit = () => {
+      if (this.cat.current === "swat") {
+        this.emojis.hit(this.at.x + this.side * REACH * this.unit, this.at.y - 0.12 * this.unit, this.unit * 0.42, this.side, 21);
+      } else if (this.pointer) {
+        this.smack(this.pointer);
+        press(this.pointer.x, this.pointer.y, this.side);
+        this.lastPat = performance.now();
+        this.spill();
+      }
+    };
+    window.addEventListener("pointermove", this.point);
+    window.addEventListener("pointerdown", this.press);
+    window.addEventListener("pointercancel", this.cancel);
+    window.addEventListener("contextmenu", this.noMenu);
+    window.addEventListener("click", this.click, true);
+    window.addEventListener("wheel", this.scroll, { passive: true });
+    this.frame = requestAnimationFrame(this.tick);
+  }
+
+  resize(width: number, height: number, floor: number) {
+    // He starts out at the foot of the picture.
+    const upright = height > width;
+    const across = this.width ? this.at.x / this.width : upright ? 0.75 : 0.3;
+    const down = this.width ? this.at.y / this.floor : upright ? 0.5 : 0.97;
+    this.unit = Math.round(Math.min(112, Math.max(92, Math.min(width, height) * 0.13)));
+    this.width = width;
+    this.floor = floor;
+    this.at = { x: across * width, y: down * floor };
+    this.cat.resize(this.unit);
+    this.emojis.resize(width, floor);
+  }
+
+  /** Emojis that fall by themselves, when the calendar opens on their day. */
+  shower(emojis: string[]) {
+    this.emojis.drop(emojis);
+  }
+
+  /** You clicked an important date at `date`: he taps it, and that sets its emojis off. */
+  tapDate(emojis: string[], date: Point) {
+    this.waiting.push(...emojis);
+    // Your press has usually sent his paw down already.
+    if (performance.now() - this.lastPat < 400) return this.spill();
+    if (this.cleaning) this.stopCleaning();
+    if (isPat(this.cat.current) || this.pounce) return;
+    // It came from the keyboard, or after a long press.
+    this.pointer = date;
+    this.perch = null;
+    this.still = 0;
+    this.pounce = "L";
+  }
+
+  private spill() {
+    if (this.waiting.length) this.emojis.drop(this.waiting);
+    this.waiting = [];
+  }
+
+  // ---------- What you do ----------
+
+  private point = (event: PointerEvent) => {
+    const target = event.target as Element;
+    if (target.closest?.("dialog")) return;
+    const { clientX: x, clientY: y } = event;
+    const toolbar = target.closest?.("nav");
+    if (event.pointerType === "touch") {
+      // A finger on the toolbar only borrows him for a moment.
+      if (toolbar) this.home ??= this.pointer ?? { ...this.at };
+      else this.home = null;
+    }
+    this.busy = !!target.closest?.("nav, .event, .emojis");
+    this.perch = toolbar?.getBoundingClientRect().top ?? null;
+    const seconds = Math.min(0.1, Math.max(0.004, (event.timeStamp - this.moved) / 1000));
+    if (this.pointer && event.type === "pointermove") {
+      this.drift.x += ((x - this.pointer.x) / seconds - this.drift.x) * 0.35;
+      this.drift.y += ((y - this.pointer.y) / seconds - this.drift.y) * 0.35;
+    }
+    this.moved = event.timeStamp;
+    this.calm();
+    if (!this.pointer || Math.hypot(x - this.pointer.x, y - this.pointer.y) > 1) this.caught = false;
+    this.pointer = { x, y };
+    this.still = 0;
+    if (this.emojis.carried) this.emojis.untouched = 0;
+
+    if (event.type !== "pointermove" || event.pointerType === "touch" || this.cleaning) return;
+    const gesture = this.gestures.move(this.pointer, event.timeStamp, this.width);
+    if (!gesture || this.rest > 0) return;
+    if (gesture === "shake") {
+      this.letGo();
+      this.cat.heading = this.side > 0 ? -0.35 : -(Math.PI - 0.35);
+      this.cat.play("fall");
+      this.rest = 5;
+    } else if (!this.emojis.isHeld && !this.emojis.carried) {
+      this.cat.play("purr");
+      this.rest = 4;
+    }
+  };
+
+  private press = (event: PointerEvent) => {
+    this.point(event);
+    this.petted = false;
+    if (this.cleaning || (event.target as Element).closest?.("dialog, .emojis")) return;
+    // Your next click puts down whatever he is dragging.
+    if (this.emojis.carried || this.fetching) this.letGo();
+    else if (this.pointedAt) {
+      this.petted = true;
+      this.pet();
+      return;
+    }
+    // Two quick clicks, or the middle button, get both paws.
+    // On a Mac, Control and a click is a right-click.
+    const right = event.button === 2 || (event.button === 0 && event.ctrlKey);
+    const twice = event.button === 0 && !right && event.timeStamp - this.lastPress < 350;
+    this.lastPress = twice ? -Infinity : event.timeStamp;
+    this.pounce = twice || event.button === 1 ? "both" : right ? "R" : "L";
+  };
+
+  /** You're back, so no more zoomies for now. */
+  private calm() {
+    this.wild = null;
+    this.zoomies = 0;
+    this.itch = between(FIRST_ZOOMIES);
+    if (this.cat.current === "crouch") this.cat.play("stand");
+  }
+
+  /** Picks a mad dash from side to side, all over the page. */
+  private goWild() {
+    const { current } = this.cat;
+    const resting = current === "stand" || current === "sit" || current === "loaf";
+    if (this.zoomies >= MOST_ZOOMIES) {
+      this.itch = Infinity;
+      return;
+    }
+    if (!resting || this.cleaning || this.emojis.count || document.querySelector("dialog[open]")) {
+      this.itch = 3;
+      return;
+    }
+    this.zoomies++;
+    this.itch = between(NEXT_ZOOMIES);
+    // A finger leaves no pointer to come back to, so he comes back here.
+    this.pointer ??= { ...this.at };
+    // Back beside the pointer afterwards, on the side he is on now.
+    this.denSide = this.side;
+    this.den = this.ground(this.inside(this.beside(this.pointer)));
+    const { unit, width, floor } = this;
+    const { x: right, y: bottom } = this.ground({ x: width - 0.45 * unit, y: floor });
+    const { x: left, y: top } = this.ground({ x: 0.45 * unit, y: 1.4 * unit });
+    const at = this.ground(this.at);
+    // Facing you as far as there is room to run that way.
+    const lean = POSE * Math.min(1, (bottom - at.y) / 4);
+    const angle = at.x < (left + right) / 2 ? lean : Math.PI - lean;
+    this.wild = Zoomies.plan(at, angle, { left, right, top, bottom }, SPRINT, this.den);
+    this.cat.heading = -angle;
+    this.cat.play("crouch");
+  }
+
+  /** A point on the screen as a spot on the ground, in cat units seen from above. */
+  private ground({ x, y }: Point): Point {
+    return { x: x / this.unit, y: y / this.unit / GROUND };
+  }
+
+  /** Flat out all over the page in wide loops, then home to the pointer. */
+  private zoom(wild: Zoomies, dt: number) {
+    const { cat, unit } = this;
+    if (cat.current === "crouch" && cat.since < 0.72) return;
+    const done = wild.step(dt, this.den);
+    this.at = this.inside({ x: wild.at.x * unit, y: wild.at.y * unit * GROUND });
+    this.velocity = { x: Math.cos(wild.angle) * wild.pace, z: Math.sin(wild.angle) * wild.pace };
+    this.speed = wild.pace * unit;
+    if (Math.abs(this.velocity.x) > 0.4) this.side = this.velocity.x > 0 ? 1 : -1;
+    cat.heading = -wild.angle;
+    this.act(wild.pace > (cat.current === "run" ? 1.5 : 2.3) ? "run" : "walk");
+    if (!done) return;
+    // Worn out: a sit, and then a nap.
+    this.wild = null;
+    this.side = this.denSide;
+    this.chasing = false;
+    this.caught = true;
+    this.still = 5;
+  }
+
+  /** The pointer is right on him. */
+  private get pointedAt() {
+    const { pointer, at, unit } = this;
+    const strayed = this.post && Math.hypot(at.x - this.post.x, (at.y - this.post.y) / GROUND) > 0.4 * unit;
+    return !strayed && !!pointer && !this.busy && this.cat.covers((pointer.x - at.x) / unit, (pointer.y - at.y) / unit);
+  }
+
+  /** Clicked, he meows back. */
+  private pet() {
+    const { current, since } = this.cat;
+    if (current === "fall" || (current === "meow" && since < 0.95)) return;
+    this.pounce = null;
+    this.chasing = false;
+    this.caught = true;
+    this.quiet = MEOW_GAP;
+    this.faceYou();
+    this.cat.play("meow");
+    this.heard = "meow";
+    this.voice.react("meow");
+  }
+
+  private click = (event: MouseEvent) => {
+    if (!this.petted || !event.detail) return;
+    this.petted = false;
+    event.stopPropagation();
+    event.preventDefault();
+  };
+
+  /** A right-click is for his right paw, not the browser's menu. */
+  private noMenu = (event: Event) => event.preventDefault();
+
+  /** A swipe to another month isn't a click. */
+  private cancel = () => {
+    this.pounce = null;
+  };
+
+  private scroll = (event: WheelEvent) => {
+    if (this.cleaning || this.cat.current === "fall" || (event.target as Element).closest?.("dialog")) return;
+    const amount = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (Math.abs(amount) < 2) return;
+    this.letGo();
+    this.calm();
+    this.lastScroll = performance.now();
+    if (this.cat.current !== "roll") this.sideways(this.side);
+    this.still = 0;
+    this.cat.rolling = Math.sign(amount) * this.side * Math.min(2.6, 1.2 + Math.abs(amount) / 80);
+    this.act("roll");
+  };
+
+  // ---------- What he does ----------
+
+  private tick = (now: number) => {
+    this.frame = requestAnimationFrame(this.tick);
+    // Breathing in his sleep doesn't need sixty pictures a second.
+    if (this.cat.current === "loaf" && this.still > 1 && !this.emojis.count && now - this.last < 45) return;
+    const dt = Math.min(0.05, (now - (this.last || now)) / 1000);
+    this.last = now;
+    this.still += dt;
+    this.rest -= dt;
+    this.quiet -= dt;
+    if (this.still < 1) this.asked = 0;
+    this.itch -= dt;
+
+    for (const timer of [...this.timers]) {
+      timer.left -= dt;
+      if (timer.left <= 0) {
+        this.timers.delete(timer);
+        timer.done();
+      }
+    }
+
+    if (this.itch <= 0) this.goWild();
+    if (this.goal) this.travel(dt);
+    else if (!this.cleaning) this.follow(dt, now);
+    if (!this.cleaning && this.emojis.count && this.emojis.untouched > TIDY_AFTER) {
+      this.letGo();
+      void this.clean();
+    }
+
+    this.cat.update(dt, this.speed / this.unit);
+    if (this.cat.current !== this.heard) {
+      this.heard = this.cat.current;
+      this.voice.react(this.heard);
+    }
+    this.emojis.step(dt);
+    this.show();
+  };
+
+  private show() {
+    const { unit, at, cat } = this;
+    this.canvas.style.transform = `translate(${at.x - (VIEW.width / 2) * unit}px, ${at.y - (VIEW.height - VIEW.ground) * unit}px)`;
+    const { mood } = this.effects;
+    const feeling = cat.mood;
+    mood.dataset.mood = feeling?.name ?? "";
+    if (feeling) mood.style.transform = `translate(${at.x + feeling.x * unit}px, ${at.y - feeling.y * unit}px)`;
+  }
+
+  /** Little lines where his paw lands. */
+  private smack({ x, y }: Point) {
+    const { smack } = this.effects;
+    smack.style.translate = `${x}px ${y}px`;
+    smack.style.rotate = `${onScreen(this.cat.heading)}rad`;
+smack.animate(SMACK, SMACK_TIME);
+  }
+
+  /** Where he should stand for a paw to be on this point. */
+  private beside(point: Point): Point {
+    const { unit, side } = this;
+    if (this.perch !== null) return { x: point.x - side * 0.3 * unit, y: this.perch + 3 };
+    const across = Math.cos(POSE) * REACH * unit;
+    return { x: point.x - side * across, y: point.y - (Math.sin(POSE) * REACH * GROUND - 0.05) * unit };
+  }
+
+  private follow(dt: number, time: number) {
+    const { cat, unit } = this;
+    const { carried, isHeld } = this.emojis;
+    const { current } = cat;
+    this.speed = 0;
+    if (current === "fall" || current === "purr") return;
+    if (current === "roll") {
+      if (time - this.lastScroll > 260) cat.play("stand");
+      return;
+    }
+    if (this.wild) {
+      this.zoom(this.wild, dt);
+      return;
+    }
+    // Let a pat land before he runs off again.
+    if (isPat(current) && cat.since < (current === "both" ? 0.38 : 0.31)) return;
+
+    const piece = this.fetching;
+    if (!piece && !this.pointer) {
+      this.settle();
+      return;
+    }
+    // With the pointer on him he holds still, so you can stroke him or click him.
+    if (!piece && !carried && !isHeld && !this.pounce && this.pointedAt) {
+      this.velocity = { x: 0, z: 0 };
+      this.chasing = false;
+      this.caught = true;
+      this.post = { ...this.at };
+      if (cat.touch) cat.touch.below = 0;
+      this.settle();
+      return;
+    }
+    const target = piece ? { x: piece.body.position.x, y: piece.body.position.y } : { ...this.pointer! };
+    const spot = this.inside(this.beside(target));
+
+    // Off he goes once the pointer has left his paws, until it stops again.
+    const paw = this.paw();
+    const gone = Math.hypot(target.x - paw.x, (target.y - paw.y) / 0.7) / unit;
+    const far = Math.hypot(target.x - this.at.x, (target.y - this.at.y) / GROUND) > 2 * unit;
+    if (this.perch !== null && !piece) this.chasing = false;
+    else if (piece || far || (gone > 0.42 && this.still < 0.1 && !this.caught)) this.chasing = true;
+
+    let to = spot;
+    if (this.chasing) {
+      // Straight at it, stopping a paw's length short.
+      const dx = target.x - this.at.x;
+      const dz = (target.y - this.at.y) / GROUND;
+      const distance = Math.hypot(dx, dz) || 1;
+      const short = Math.max(0, distance - REACH * unit) / distance;
+      to = this.inside({ x: this.at.x + dx * short, y: this.at.y + dz * short * GROUND });
+    }
+
+    const dx = (to.x - this.at.x) / unit;
+    const dz = (to.y - this.at.y) / GROUND / unit;
+    const left = Math.hypot(dx, dz);
+    // Caught up is caught up, whichever way he happens to be facing.
+    if (this.chasing && !piece && left < 0.12 && (this.pounce || this.still > TURN_AFTER)) {
+      this.chasing = false;
+      this.caught = true;
+    }
+    const resting = current === "loaf" || current === "sit" || current === "wake" || current === "meow";
+    // A small wobble of the pointer isn't worth getting up for.
+    const near = left <= (resting ? 0.3 : current === "stand" || isPat(current) ? 0.1 : 0.03);
+    this.reachFor(target);
+    const fromSpot = Math.hypot(spot.x - this.at.x, (spot.y - this.at.y) / GROUND) / unit;
+    if (!this.chasing && fromSpot < 0.32) this.post = { ...this.at };
+    this.post ??= { ...this.at };
+
+    if (near) {
+      this.velocity = { x: 0, z: 0 };
+    } else {
+      // Close the gap, and match the pointer's own speed so he can stay beside it.
+      const along = this.chasing && !piece && this.still < 0.06 ? 0.85 : 0;
+      // Only coming round to face you, there's no hurry, unless you clicked.
+      const hurry = this.chasing || this.pounce || this.perch !== null ? Infinity : 3.4;
+      const pull = Math.min(hurry, Math.max(0.9, left * 9));
+      let wx = (dx / left) * pull + (this.drift.x / unit) * along;
+      let wz = (dz / left) * pull + (this.drift.y / unit / GROUND) * along;
+      // From far away that would be a teleport, so he has a top speed: a flat-out run.
+      const across = Math.hypot(wx, wz * GROUND);
+      const limit = Math.min(1, SPRINT / across);
+      wx *= limit;
+      wz *= limit;
+      // Setting off takes a moment. Turning and slowing down are quicker.
+      const now = Math.hypot(this.velocity.x, this.velocity.z);
+      const ease = 1 - Math.exp(-(Math.hypot(wx, wz) > now * 1.15 ? 11 : 24) * dt);
+      this.velocity.x += (wx - this.velocity.x) * ease;
+      this.velocity.z += (wz - this.velocity.z) * ease;
+      const { x: vx, z: vz } = this.velocity;
+      const speed = Math.hypot(vx, vz);
+      const step = Math.min(1, left / Math.max(speed * dt, 0.0001));
+      this.at.x += vx * dt * step * unit;
+      this.at.y += vz * dt * step * unit * GROUND;
+      this.speed = speed * unit;
+
+      // Going somewhere, his whole body points that way. Shuffling into place, he faces you.
+      const travelling = this.chasing || left > 0.3;
+      if (travelling && left > 0.06) this.cat.heading = -Math.atan2(vz, vx);
+      if (!travelling) this.faceYou();
+      // This close, he has picked a side to stand on. Changing it now would send
+      // him back and forth between the two.
+      if (Math.abs(vx) > 0.4 && (this.chasing || left > 1)) this.side = vx > 0 ? 1 : -1;
+      const running = speed > (current === "run" ? 1.5 : 2.3);
+      this.act(carried || isHeld ? "haul" : running ? "run" : "walk");
+    }
+    if (carried) this.hug(carried);
+
+    if (piece && left < 0.4) {
+      // Got it. Now it goes wherever he goes.
+      this.fetching = null;
+      this.emojis.carried = { piece, x: target.x, y: target.y };
+      this.emojis.untouched = 0;
+      this.still = 0;
+      return;
+    }
+    if (this.pounce && !this.chasing && left < 0.35) {
+      this.faceYou();
+      if (this.pounce === "both") cat.play("both");
+      else cat.play("pat", this.pounce);
+      this.pounce = null;
+      this.goHome();
+      return;
+    }
+    if (near) this.settle();
+  }
+
+  /** Where his front paws are on the screen, going by the way he faces. */
+  private paw(): Point {
+    const { heading } = this.cat;
+    return {
+      x: this.at.x + Math.cos(heading) * REACH * this.unit,
+      y: this.at.y - Math.sin(heading) * REACH * GROUND * this.unit,
+    };
+  }
+
+  /** Nothing left to chase. */
+  private settle() {
+    const { current } = this.cat;
+    // Still on its heels, he waits a moment before turning round.
+    if (!this.chasing) this.faceYou();
+    if (isPat(current) || current === "wake" || current === "meow") return;
+    if (this.emojis.carried || this.emojis.isHeld) this.act("haul");
+    // A nudge wakes him. If the pointer goes further than that, he just runs.
+    else if (current === "loaf" && this.still < 0.4) this.act("wake");
+    else if (this.still > SLEEP_AFTER) this.act("loaf");
+    else if (current === "sit" && this.still > MEOW_AFTER[this.asked] && this.quiet <= 0) {
+      this.asked++;
+      this.quiet = MEOW_GAP;
+      this.act("meow");
+    } else if (this.still > SIT_AFTER && this.perch === null) this.act("sit");
+    else if (current === "walk" || current === "run" || current === "haul") this.act("stand");
+  }
+
+  /** Tells his paw where the pointer is, compared with his feet. */
+  private reachFor(target: Point) {
+    const { unit, side } = this;
+    const ahead = (side * (target.x - this.at.x)) / (Math.cos(POSE) * unit);
+    const ground = this.at.y + Math.sin(POSE) * REACH * GROUND * unit;
+    this.cat.touch = {
+      ahead: Math.min(0.78, Math.max(0.3, ahead)),
+      below: this.perch === null ? 0 : Math.min(0.42, Math.max(0, (target.y - ground) / (Math.sqrt(1 - GROUND * GROUND) * unit))),
+    };
+  }
+
+  /** Keeps what he is dragging in his paws. */
+  private hug(carried: { x: number; y: number }) {
+    const paw = this.paw();
+    carried.x = paw.x;
+    carried.y = paw.y - 0.1 * this.unit;
+  }
+
+  private letGo() {
+    this.fetching = null;
+    this.emojis.carried = null;
+  }
+
+  /** After pressing a button for a finger, back to where he was. */
+  private goHome() {
+    const { home } = this;
+    if (!home) return;
+    this.home = null;
+    void this.wait(0.7).then(() => {
+      if (this.perch === null) return;
+      this.perch = null;
+      this.pointer = home;
+      this.still = 0;
+    });
+  }
+
+  private faceYou() {
+    this.cat.heading = this.side > 0 ? -POSE : -(Math.PI - POSE);
+  }
+
+  /** Side on, but turned a little towards you. */
+  private sideways(side: 1 | -1) {
+    this.side = side;
+    this.cat.heading = side > 0 ? -0.4 : -(Math.PI - 0.4);
+  }
+
+  /** Keeps all of him on the page. */
+  private inside({ x, y }: Point): Point {
+    const { unit } = this;
+    return {
+      x: Math.min(this.width - 0.4 * unit, Math.max(0.4 * unit, x)),
+      y: Math.min(this.floor, Math.max(1.35 * unit, y)),
+    };
+  }
+
+  private act(action: Action) {
+    if (this.cat.current !== action) this.cat.play(action);
+  }
+
+  private travel(dt: number) {
+    const { x, y, speed, done } = this.goal!;
+    const mx = x - this.at.x;
+    const my = y - this.at.y;
+    const left = Math.hypot(mx, my);
+    this.speed = speed * this.unit;
+    const step = this.speed * dt;
+    // No need to finish the run once there's nothing left to clear.
+    const swept = !this.emojis.count;
+    if (left <= step || swept) {
+      if (!swept) this.at = { x, y };
+      this.speed = 0;
+      this.goal = null;
+      done();
+      return;
+    }
+    this.at.x += (mx / left) * step;
+    this.at.y += (my / left) * step;
+    // Only once he is down on the floor with them.
+    if (this.sweeping && this.at.y > this.floor - 0.4 * this.unit) this.emojis.push(this.at.x, this.floor, this.unit, this.side, this.speed);
+  }
+
+  /** Glare at the mess, swat it off piece by piece, then lose patience. */
+  private async clean() {
+    const job = ++this.job;
+    const stopped = () => job !== this.job;
+    const before = { ...this.at };
+    this.cleaning = true;
+    this.speed = 0;
+    this.cat.touch = null;
+
+    this.faceYou();
+    this.cat.play("glare");
+    await this.wait(1.1);
+    if (stopped()) return;
+    this.emojis.setOpen(true);
+
+    for (let swats = 0; swats < 4 && this.emojis.pieces.length; swats++) {
+      const next = this.nearest();
+      if (!next) break;
+      const target = next.body.position.x;
+      const side = target >= this.at.x ? 1 : -1;
+      const edge = 0.35 * this.unit;
+      const spot = Math.min(this.width - edge, Math.max(edge, target - side * REACH * this.unit));
+      if (Math.abs(spot - this.at.x) > 0.12 * this.unit || this.at.y < this.floor - 2) await this.go(spot, RUN * 0.75);
+      if (stopped()) return;
+      this.sideways(side);
+      this.cat.play("stand");
+      await this.wait(0.16);
+      if (stopped()) return;
+      this.cat.play("swat");
+      await this.wait(0.8);
+      if (stopped()) return;
+    }
+
+    if (this.emojis.count) {
+      this.cat.heading = -Math.PI / 2;
+      this.cat.play("glare");
+      await this.wait(0.9);
+      if (stopped()) return;
+      // Out to one side and back across to the other, pushing everything along.
+      // Any that tumble over him he goes back for, until the page is clear.
+      const out = 1.2 * this.unit;
+      const pace = Math.max(RUN * 1.3, this.width / this.unit / 2.1);
+      let side: 1 | -1 = this.at.x < this.width / 2 ? -1 : 1;
+      this.sweeping = true;
+      while (this.emojis.count) {
+        await this.go(side < 0 ? -out : this.width + out, pace);
+        if (stopped()) return;
+        side = side < 0 ? 1 : -1;
+      }
+      this.sweeping = false;
+    }
+
+    // Job done, so back to your pointer. A finger leaves none, so back to his spot.
+    this.pointer ??= before;
+    this.still = 0;
+    this.finish();
+  }
+
+  private stopCleaning() {
+    this.job++;
+    this.finish();
+  }
+
+  private finish() {
+    this.goal = null;
+    this.sweeping = false;
+    this.cleaning = false;
+    this.pounce = null;
+    this.emojis.setOpen(false);
+    this.emojis.untouched = 0;
+    this.velocity = { x: 0, z: 0 };
+  }
+
+  private nearest(): Piece | undefined {
+    const low = this.emojis.pieces.filter(({ body }) => body.position.y > this.floor - this.unit && body.position.x > 0 && body.position.x < this.width);
+    return low.sort((a, b) => Math.abs(a.body.position.x - this.at.x) - Math.abs(b.body.position.x - this.at.x))[0];
+  }
+
+  /** Off to somewhere along the floor. */
+  private go(x: number, speed: number) {
+    this.sideways(x >= this.at.x ? 1 : -1);
+    this.cat.play("run");
+    return new Promise<void>((done) => {
+      this.goal = { x, y: this.floor, speed, done };
+    });
+  }
+
+  private wait(seconds: number) {
+    return new Promise<void>((done) => this.timers.add({ left: seconds, done }));
+  }
+
+  dispose() {
+    this.job++;
+    cancelAnimationFrame(this.frame);
+    window.removeEventListener("pointermove", this.point);
+    window.removeEventListener("pointerdown", this.press);
+    window.removeEventListener("pointercancel", this.cancel);
+    window.removeEventListener("contextmenu", this.noMenu);
+    window.removeEventListener("click", this.click, true);
+    window.removeEventListener("wheel", this.scroll);
+    this.voice.dispose();
+    this.emojis.dispose();
+    this.cat.dispose();
+  }
+}

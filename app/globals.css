@@ -1,0 +1,1176 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+/* The page margin (--pad below) for a page that fills the screen. */
+:root {
+  --screen-pad: min(3.6vw, 5.5dvh);
+}
+
+@media (orientation: portrait) {
+  :root {
+    --screen-pad: min(6vw, 3.4dvh);
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- The strip of pages ---------- */
+
+.strip {
+  /* Contains the hidden captions; otherwise phones widen the page to fit them. */
+  position: relative;
+  display: flex;
+  height: 100dvh;
+  overflow: auto hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.page {
+  flex: 0 0 100%;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  /* Room under the dates for the toolbar, plus one more margin above it. */
+  --tools: calc(48px + var(--screen-pad) + env(safe-area-inset-bottom));
+}
+
+/* When the chosen layout doesn't match the screen's shape, show the page whole,
+   in A4 proportions, on a darker shade of the month's colour. */
+@media screen {
+  .page {
+    display: grid;
+    grid-template: var(--page-height, 100%) / var(--page-width, 100%);
+    place-content: center;
+    background: color-mix(in oklab, var(--ground), #000 22%);
+  }
+
+  /* Black turns the cover's yellow green. */
+  #cover {
+    background: color-mix(in oklab, var(--ground), var(--dark) 26%);
+  }
+}
+
+@media screen and (orientation: landscape) {
+  [data-view="portrait"] .page {
+    /* Fill the height if the page clears the 364px toolbar in the corner;
+       otherwise stop above it, with the same space at the top. */
+    --page-height: max(
+      100dvh - 2 * (var(--tools) + var(--screen-pad)),
+      min(
+        100dvh - 2 * var(--screen-pad),
+        (100vw - 2 * (364px + 2 * var(--screen-pad))) * 297 / 210
+      )
+    );
+    --page-width: calc(var(--page-height) * 210 / 297);
+  }
+
+  [data-view="portrait"] .sheet {
+    --tools: initial;
+  }
+}
+
+@media screen and (orientation: portrait) {
+  [data-view="landscape"] .page {
+    --page-width: calc(100vw - 24px);
+    --page-height: calc(var(--page-width) * 210 / 297);
+  }
+
+  [data-view="landscape"] .sheet {
+    --tools: initial;
+  }
+}
+
+/* ---------- One page ---------- */
+
+.sheet {
+  container: sheet / size;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.sheet-layout {
+  display: grid;
+  height: 100%;
+  background: var(--ground);
+  color: var(--ink);
+  /* One margin for all four sides of the dates. */
+  --pad: min(6cqw, 3.4cqh);
+  /* Vertical: picture above, dates below. */
+  grid-template-rows: minmax(0, 1fr) calc(var(--dates) + var(--tools, 0px));
+  /* Height of the dates below the picture, and the size of each number. */
+  --dates: 42cqh;
+  --day: min(7cqi, 3.4cqh);
+}
+
+.sheet[data-white] .sheet-layout {
+  --ground: #fff;
+  --ink: var(--dark);
+  --accent: #c2381a;
+}
+
+.picture {
+  position: relative;
+  overflow: hidden;
+}
+
+.picture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Clicking the picture fades in the original it was drawn from. */
+.original {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.original img {
+  background: var(--ground);
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+
+.original[aria-pressed="true"] img {
+  opacity: 1;
+}
+
+.original span {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--ground);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.original:focus-visible {
+  outline-offset: -6px;
+}
+
+/* With a mouse, the label only appears while pointing at the picture. */
+@media (hover: hover) {
+  .original span {
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  .original:is(:hover, :focus-visible) span {
+    opacity: 1;
+  }
+}
+
+.panel {
+  container: panel / inline-size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  padding: var(--pad) var(--pad) calc(var(--pad) + var(--tools, 0px));
+}
+
+/* Trim the blank strip fonts add above and below, so margins are true. */
+.panel :is(h2, header p, th, td),
+.mini strong,
+.mini-days > span {
+  text-box: trim-both cap alphabetic;
+}
+
+.panel header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.panel h2 {
+  /* Capitals start slightly inside their box; pull them onto the margin. */
+  margin-left: -0.05em;
+  font-size: min(15cqi, 6.4cqh);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.panel header p {
+  font-size: min(7cqi, 3cqh);
+  font-weight: 500;
+}
+
+.panel table {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 2cqh;
+  margin-top: 3.2cqh;
+}
+
+/* However many weeks a month has, they spread from the top to the margin. */
+.panel tbody {
+  display: grid;
+  align-content: space-between;
+}
+
+/* Columns are as wide as two digits, so both outer ones touch the margins. */
+.panel tr {
+  display: grid;
+  grid-template-columns: repeat(7, calc(var(--day) * 1.16));
+  justify-content: space-between;
+}
+
+.panel :is(th, td) {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.panel th {
+  font-size: calc(var(--day) * 0.57);
+  font-weight: 500;
+}
+
+.panel td {
+  font-size: var(--day);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.panel :is(th, td):last-child {
+  color: var(--accent);
+}
+
+/* An important day: an emoji on the corner of the date. */
+.panel td {
+  position: relative;
+}
+
+/* A box of its own, so it can bounce when Marshall taps it. */
+@media screen {
+  .panel td > span {
+    display: inline-block;
+    transform-origin: 50% 100%;
+  }
+
+  .panel td > [aria-current] {
+    line-height: normal;
+  }
+}
+
+.event {
+  position: absolute;
+  inset: -0.4em -0.3em;
+  font-size: inherit;
+  line-height: 1;
+  cursor: default;
+  border-radius: 0.35em;
+}
+
+.emoji {
+  position: absolute;
+  left: calc(100% - 0.45em);
+  top: -0.3em;
+  font-size: 0.78em;
+  rotate: 14deg;
+}
+
+/* One digit is narrower, so its corner is further in. */
+.event[data-single] .emoji {
+  left: calc(100% - 0.8em);
+}
+
+.tip {
+  display: none;
+}
+
+/* Its label, on screen only: point at the date, tap it, or reach it with Tab. */
+@media screen {
+  .strip .event:is(:hover, :focus-visible) {
+    z-index: 1;
+  }
+
+  .strip .event:is(:hover, :focus-visible) .tip {
+    display: block;
+    position: absolute;
+    /* Below the date, because Marshall stands just above it. */
+    top: calc(100% + 8px);
+    left: 50%;
+    translate: -50% 0;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: var(--ink);
+    color: var(--ground);
+    font-size: 15px;
+    font-weight: 600;
+    pointer-events: none;
+  }
+
+  /* Nothing but the toolbar is below the last week. */
+  .strip .panel tr:last-child .event .tip {
+    top: auto;
+    bottom: calc(100% + 14px);
+  }
+
+  /* Near the sides, line the label up with the date so it stays on the page. */
+  .strip .panel td:nth-child(-n + 2) .event .tip {
+    left: 0;
+    translate: none;
+  }
+
+  .strip .panel td:nth-child(n + 5) .event .tip {
+    left: auto;
+    right: 0;
+    translate: none;
+  }
+}
+
+/* Emojis pop in when their month opens, then move when pointed at or tapped. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .page[data-active] .emoji {
+    animation: pop 0.5s 0.25s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+  }
+
+  .strip .event:is(:hover, :focus-visible) .emoji {
+    animation: wobble 0.6s ease-out;
+  }
+
+  .strip .event[data-emoji="💖"]:is(:hover, :focus-visible) .emoji {
+    animation: beat 0.8s ease-in-out infinite;
+  }
+
+  .strip .event[data-emoji="👹"]:is(:hover, :focus-visible) .emoji {
+    animation: rage 0.5s ease-out;
+  }
+
+  .strip .event:is(:hover, :focus-visible) .tip {
+    animation: rise 0.18s ease-out;
+  }
+}
+
+@keyframes pop {
+  from {
+    scale: 0;
+    rotate: -30deg;
+  }
+}
+
+@keyframes wobble {
+  20% { rotate: -12deg; scale: 1.25; }
+  45% { rotate: 28deg; scale: 1.25; }
+  70% { rotate: 4deg; scale: 1.1; }
+}
+
+@keyframes beat {
+  30% { scale: 1.3; }
+  45% { scale: 1.1; }
+  60% { scale: 1.25; }
+}
+
+@keyframes rage {
+  15% { translate: -0.12em 0; rotate: 4deg; scale: 1.45; }
+  30% { translate: 0.12em 0; rotate: 24deg; scale: 1.45; }
+  45% { translate: -0.12em 0; rotate: 4deg; scale: 1.45; }
+  60% { translate: 0.12em 0; rotate: 24deg; scale: 1.45; }
+  75% { translate: -0.06em 0; rotate: 8deg; scale: 1.3; }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.94);
+  }
+}
+
+/* Today is marked on screen only. */
+@media screen {
+  .panel [aria-current] {
+    margin: -0.12em -0.32em;
+    padding: 0.12em 0.32em;
+    border-radius: 0.35em;
+    background: var(--ink);
+    color: var(--ground);
+  }
+}
+
+/* The cover: a square picture, with the title as large as the panel allows. */
+[data-cover].sheet-layout {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+[data-cover] .panel header {
+  flex-direction: column;
+  gap: calc(var(--pad) * 0.7);
+}
+
+[data-cover] .panel :is(h2, header p) {
+  margin-left: -0.04em;
+  font-size: 27.5cqi;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+/* Horizontal: picture on the left, as near square as the page allows. */
+@container sheet (min-aspect-ratio: 1/1) {
+  .sheet-layout {
+    --pad: min(3.6cqw, 5.5cqh);
+    --day: min(7.8cqi, 8cqh);
+    grid-template-rows: none;
+    grid-template-columns: min(100cqh, 60cqw) minmax(0, 1fr);
+  }
+
+  .panel header {
+    flex-direction: column;
+    gap: 4cqh;
+  }
+
+  .panel h2 {
+    font-size: min(19cqi, 15cqh);
+  }
+
+  .panel header p {
+    font-size: min(8cqi, 6cqh);
+  }
+
+  [data-cover].sheet-layout {
+    grid-template-rows: none;
+  }
+
+  [data-cover] .panel {
+    grid-template-rows: 1fr;
+  }
+
+  [data-cover] .panel header {
+    justify-content: space-between;
+  }
+
+  .panel table {
+    align-self: end;
+    gap: 4cqh;
+    margin-top: 7cqh;
+  }
+
+  /* Weeks sit a quarter further apart than days, whatever the month's length;
+     any spare height goes between the month's name and the dates. */
+  .panel tbody {
+    row-gap: calc((100cqi - var(--day) * 1.16) / 6 * 1.25 - var(--day) * 0.7);
+  }
+}
+
+/* On screen the dates fill the height above the toolbar instead. */
+@media screen {
+  .strip .sheet-layout {
+    --dates: 39cqh;
+    --day: min(6.4cqi, 2.9cqh);
+  }
+
+  @container sheet (min-aspect-ratio: 1/1) {
+    .strip .sheet-layout {
+      --day: min(6.6cqi, 6cqh);
+    }
+
+    .strip .panel table {
+      align-self: stretch;
+    }
+
+    .strip .panel tbody {
+      row-gap: 0;
+    }
+  }
+}
+
+/* ---------- Marshall, and the emojis he tidies ---------- */
+
+.emojis {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.emojis span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  line-height: 1;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  will-change: transform;
+}
+
+.emojis span[data-held] {
+  cursor: grabbing;
+}
+
+.marshall {
+  position: fixed;
+  inset: 0;
+  /* Above the toolbar, so you can see his paw on the buttons. */
+  z-index: 4;
+  overflow: hidden;
+  /* He is always beside the pointer, so he must never catch a click. */
+  pointer-events: none;
+}
+
+.marshall canvas,
+.mood,
+.smack {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+/* Little signs of how he feels, over his head. */
+.mood > * {
+  position: absolute;
+  display: none;
+}
+
+.mood[data-mood="asleep"] .asleep,
+.mood[data-mood="meow"] .meow,
+.mood[data-mood="happy"] .happy,
+.mood[data-mood="dizzy"] .dizzy {
+  display: block;
+}
+
+.asleep {
+  opacity: 0;
+  color: #fffaf1;
+  font-size: 22px;
+  font-weight: 800;
+  -webkit-text-stroke: 5px #5a2a0c;
+  paint-order: stroke fill;
+  animation: drift 3s linear infinite;
+}
+
+.meow {
+  left: 0;
+  bottom: 0;
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: #fffaf1;
+  box-shadow: 0 0 0 2px #5a2a0c;
+  color: #5a2a0c;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  transform-origin: 50% 100%;
+  animation: say 0.85s both;
+}
+
+@keyframes say {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.4);
+  }
+  14% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.12);
+  }
+  24%,
+  85% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.9);
+  }
+}
+
+.mood svg {
+  overflow: visible;
+  stroke: #fffaf1;
+  stroke-width: 4;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+}
+
+.happy {
+  --x: -34px;
+  width: 20px;
+  margin-left: -10px;
+  opacity: 0;
+  fill: #f0607a;
+  animation: float 1.2s ease-out infinite;
+}
+
+.happy:nth-of-type(2) {
+  --x: 30px;
+}
+
+.happy:nth-of-type(3) {
+  --x: 2px;
+}
+
+:is(.asleep, .happy):nth-of-type(2) {
+  animation-delay: 0.4s;
+}
+
+:is(.asleep, .happy):nth-of-type(3) {
+  animation-delay: 0.8s;
+}
+
+.asleep:nth-of-type(2) {
+  animation-delay: 1s;
+}
+
+.asleep:nth-of-type(3) {
+  animation-delay: 2s;
+}
+
+.dizzy {
+  width: 16px;
+  margin: -8px;
+  fill: #ffc02e;
+  animation: circle 1.1s linear infinite;
+}
+
+.dizzy:nth-of-type(5) {
+  animation-delay: -0.275s;
+}
+
+.dizzy:nth-of-type(6) {
+  animation-delay: -0.55s;
+}
+
+.dizzy:nth-of-type(7) {
+  animation-delay: -0.825s;
+}
+
+.smack {
+  width: 60px;
+  margin: -30px;
+  opacity: 0;
+  stroke-linecap: round;
+}
+
+.smack .edge {
+  stroke: #fffaf1;
+  stroke-width: 7;
+}
+
+.smack .line {
+  stroke: #5a2a0c;
+  stroke-width: 3;
+}
+
+@keyframes drift {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(22px, -46px) scale(1.15) rotate(12deg);
+  }
+}
+
+@keyframes float {
+  0% {
+    opacity: 0;
+    transform: translate(var(--x), 10px) scale(0.4);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), -32px) scale(1.1);
+  }
+}
+
+/* Stars going round his head, seen from slightly above. */
+@keyframes circle {
+  0% {
+    transform: translate(34px, 0) scale(1);
+  }
+  25% {
+    transform: translate(0, 11px) scale(1.2);
+  }
+  50% {
+    transform: translate(-34px, 0) scale(1);
+  }
+  75% {
+    transform: translate(0, -11px) scale(0.75);
+  }
+  100% {
+    transform: translate(34px, 0) scale(1);
+  }
+}
+
+/* ---------- Toolbar ---------- */
+
+.toolbar {
+  position: fixed;
+  /* Above any mess, so the buttons always work. */
+  z-index: 3;
+  /* Bottom right corner, on the same margin as the rest of the page. */
+  right: calc(var(--screen-pad) + env(safe-area-inset-right));
+  bottom: calc(var(--screen-pad) + env(safe-area-inset-bottom));
+  display: flex;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--ground);
+  transition: background-color 0.3s, color 0.3s;
+}
+
+.toolbar button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Gives a little under his paw. */
+.toolbar button:not(:disabled):active {
+  scale: 0.93;
+}
+
+.toolbar .arrow {
+  padding: 0;
+}
+
+.toolbar .view {
+  min-width: 104px;
+}
+
+.toolbar .sound {
+  position: relative;
+  padding: 0;
+}
+
+/* The browser won't let him be heard until you click something. */
+.toolbar .sound[data-blocked]::after {
+  content: "";
+  position: absolute;
+  right: 7px;
+  top: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f0607a;
+  animation: nudge 1.6s ease-in-out infinite;
+}
+
+@keyframes nudge {
+  50% {
+    scale: 1.5;
+  }
+}
+
+/* Marshall stays away then, so there is nothing to mute. */
+@media (prefers-reduced-motion: reduce) {
+  .toolbar .sound {
+    display: none;
+  }
+}
+
+/* Six buttons are a squeeze on a phone. */
+@media (max-width: 420px) {
+  .toolbar button {
+    padding: 0 8px;
+  }
+
+  .toolbar .view {
+    min-width: 92px;
+  }
+}
+
+.toolbar .next svg {
+  rotate: 180deg;
+}
+
+.toolbar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .toolbar button:not(:disabled):hover {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+  }
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (orientation: portrait) {
+  .toolbar {
+    /* Nearly as wide as a phone, so centre it there. */
+    right: 50%;
+    translate: 50% 0;
+  }
+}
+
+/* ---------- Dialogs ---------- */
+
+dialog {
+  margin: auto;
+  border: 0;
+  background: var(--ground);
+  color: var(--ink);
+}
+
+dialog::backdrop {
+  background: rgb(20 10 5 / 0.55);
+}
+
+.close {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .close:hover {
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+}
+
+.year {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: clamp(16px, 2.5vw, 36px);
+  overflow-y: auto;
+}
+
+.year[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.year header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.year h2,
+.print h2 {
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.year ol {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  grid-auto-rows: minmax(190px, 1fr);
+  gap: 12px;
+  list-style: none;
+}
+
+.year li button {
+  display: grid;
+  grid-template-columns: 42% minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--ground);
+  color: var(--ink);
+  text-align: left;
+  /* The open month's colour is also the dialog's, so give its tile an edge. */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent);
+}
+
+.thumb {
+  position: relative;
+  overflow: hidden;
+}
+
+.thumb img {
+  object-fit: cover;
+  transition: scale 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (hover: hover) {
+  .year li button:hover img {
+    scale: 1.05;
+  }
+}
+
+.mini {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.mini strong {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.mini-days {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, 1.2em);
+  place-content: space-between;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-days > :nth-child(7n) {
+  color: var(--accent);
+}
+
+.mini-days > [data-today] {
+  margin: -4px -3px;
+  padding: 4px 3px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.print {
+  width: min(860px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  border-radius: 20px;
+  background: #fff;
+  color: var(--dark);
+  overflow-y: auto;
+}
+
+.print[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+}
+
+.print :focus-visible {
+  outline-color: var(--dark);
+}
+
+.preview {
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: color-mix(in srgb, var(--dark) 14%, #fff);
+}
+
+.preview > div {
+  width: 100%;
+  aspect-ratio: 297 / 210;
+  box-shadow: 0 6px 20px rgb(20 10 5 / 0.22);
+}
+
+.preview[data-orientation="portrait"] > div {
+  width: 74%;
+  aspect-ratio: 210 / 297;
+}
+
+.print form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px;
+}
+
+.print fieldset {
+  border: 0;
+}
+
+.print legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.print fieldset > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.print label {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.print input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.print label span {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dark) 9%, #fff);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.print input:checked + span {
+  background: var(--dark);
+  color: #fff;
+}
+
+.print input:focus-visible + span {
+  outline: 3px solid var(--dark);
+  outline-offset: 2px;
+}
+
+.note {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.primary {
+  height: 44px;
+  padding: 0 28px;
+  border-radius: 10px;
+  background: var(--dark);
+  color: #fff;
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .print[open] {
+    grid-template-columns: 1fr;
+  }
+
+  .preview {
+    padding: 18px;
+  }
+
+  .preview > div {
+    width: 78%;
+  }
+
+  .preview[data-orientation="portrait"] > div {
+    width: 44%;
+  }
+
+  .print form {
+    gap: 14px;
+    padding: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .strip {
+    scroll-behavior: auto;
+  }
+
+  * {
+    transition: none !important;
+  }
+}
+
+/* ---------- Paper ---------- */
+
+@media print {
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+  }
+
+  .toolbar,
+  .emojis,
+  .marshall,
+  dialog {
+    display: none !important;
+  }
+
+  .strip {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+
+  .page {
+    --tools: initial;
+    width: 297mm;
+    height: 210mm;
+    overflow: hidden;
+    break-inside: avoid;
+  }
+
+  .page + .page {
+    break-before: page;
+  }
+
+  .strip[data-orientation="portrait"] .page {
+    width: 210mm;
+    height: 297mm;
+  }
+
+  .strip[data-pages="one"] .page {
+    break-before: auto;
+  }
+
+  .strip[data-pages="one"] .page:not([data-active]) {
+    display: none;
+  }
+}

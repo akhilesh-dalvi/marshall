@@ -1,0 +1,258 @@
+.page {
+  --ground: #a9d8c8;
+  --ink: #143a33;
+  --accent: #9a1f0a;
+  --soft: color-mix(in oklab, var(--ground), #fff 45%);
+  height: 100dvh;
+  overflow: hidden auto;
+  padding: clamp(16px, 2.5vw, 36px);
+  background: var(--ground);
+  color: var(--ink);
+}
+
+/* Kept easy to override: the pictures in the rows are buttons too. */
+.page :where(button, .top a) {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-weight: 600;
+}
+
+.page button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+@media (hover: hover) {
+  .page :is(button, .top a):not([aria-pressed="true"]):hover {
+    background: #fff;
+  }
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.top h1 {
+  font-size: clamp(30px, 4vw, 48px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.top a {
+  display: grid;
+  place-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ---------- The viewer ---------- */
+
+.studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 48px);
+  align-items: center;
+  padding: 20px 0 36px;
+}
+
+.stand {
+  position: relative;
+  height: min(520px, 62dvh);
+}
+
+.stand > p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* A single point: the ground he stands on. Everything is placed from there. */
+.spot {
+  position: absolute;
+  left: 50%;
+}
+
+.spot > * {
+  position: absolute;
+}
+
+.rug {
+  border-radius: 50%;
+  translate: -50% -50%;
+  background: color-mix(in oklab, var(--ground), var(--ink) 9%);
+}
+
+.emoji,
+.button {
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.emoji {
+  font-size: 50px;
+  line-height: 1;
+}
+
+.button {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--ground);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.controls {
+  display: grid;
+  gap: 18px;
+}
+
+.clips,
+.speeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.when {
+  min-height: 2.7em;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.transport button {
+  display: grid;
+  place-items: center;
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.transport .play {
+  width: 84px;
+}
+
+.transport output {
+  margin-left: 10px;
+  font-weight: 600;
+}
+
+.controls input {
+  width: 100%;
+  accent-color: var(--ink);
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px;
+}
+
+.options > div:last-child {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.arrows {
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  gap: 6px;
+}
+
+.arrows button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.note {
+  max-width: 60ch;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+/* ---------- The rows ---------- */
+
+.row {
+  padding: 24px 0 20px;
+  border-top: 1px solid color-mix(in oklab, var(--ground), var(--ink) 25%);
+}
+
+.row h2 {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.row p {
+  margin-top: 4px;
+  line-height: 1.4;
+}
+
+.row .length {
+  font-size: 14px;
+}
+
+.frames {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+  padding-bottom: 12px;
+  overflow-x: auto;
+}
+
+.page .frame {
+  position: relative;
+  flex: none;
+  width: 150px;
+  height: 140px;
+  padding: 0;
+  overflow: hidden;
+  background: none;
+}
+
+@media (hover: hover) {
+  .page .frame:hover {
+    background: color-mix(in oklab, var(--ground), #fff 25%);
+  }
+}
+
+.page .frame[aria-current] {
+  background: var(--soft);
+}
+
+.number {
+  position: absolute;
+  left: 8px;
+  top: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+@media (max-width: 860px) {
+  .studio {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 0;
+  }
+
+  .stand {
+    height: 40dvh;
+  }
+}
