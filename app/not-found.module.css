@@ -1,0 +1,75 @@
+/* Laid out like a page of the calendar, in October's colours. */
+.page {
+  --ground: #f08a24;
+  --ink: #3b1606;
+  --accent: #6e0f0a;
+  display: grid;
+  grid-template-columns: min(100dvh, 60vw) minmax(0, 1fr);
+  height: 100dvh;
+  background: var(--ground);
+  color: var(--ink);
+}
+
+.picture {
+  position: relative;
+}
+
+.picture img {
+  object-fit: cover;
+  object-position: 40% 20%;
+}
+
+.panel {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  padding: var(--screen-pad);
+}
+
+.panel h1 {
+  margin-left: -0.05em;
+  font-size: min(18.5cqi, 20dvh);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.panel p {
+  max-width: 24ch;
+  margin-bottom: 1.1em;
+  font-size: clamp(18px, 6cqi, 30px);
+  font-weight: 500;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.panel a {
+  display: inline-grid;
+  place-items: center;
+  height: 48px;
+  padding: 0 20px;
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--ground);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .panel a:hover {
+    background: color-mix(in oklab, var(--ink), var(--ground) 22%);
+  }
+}
+
+@media (orientation: portrait) {
+  .page {
+    grid-template-columns: none;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .panel {
+    padding-bottom: calc(var(--screen-pad) + env(safe-area-inset-bottom));
+  }
+}
