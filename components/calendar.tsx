@@ -88,6 +88,7 @@ export function Calendar() {
   const yearDialog = useRef<HTMLDialogElement>(null);
   const printDialog = useRef<HTMLDialogElement>(null);
   const [active, setActive] = useState(0);
+  const [yearOpen, setYearOpen] = useState(false);
   /** The page whose original photo is showing. */
   const [original, setOriginal] = useState<number | null>(null);
   const [loadAll, setLoadAll] = useState(false);
@@ -212,7 +213,7 @@ export function Calendar() {
         ))}
       </div>
 
-      <MarshallLayer today={event?.emoji} shower={shower} />
+      <MarshallLayer today={event?.emoji} shower={shower} above={yearOpen} />
 
       <nav className="toolbar" aria-label="Calendar">
         <button className="arrow" onClick={() => goTo(active - 1)} disabled={active === 0} aria-label="Previous page">
@@ -229,7 +230,14 @@ export function Calendar() {
         >
           {LAYOUTS[otherView]}
         </button>
-        <button onClick={() => yearDialog.current?.showModal()}>Year</button>
+        <button
+          onClick={() => {
+            yearDialog.current?.showModal();
+            setYearOpen(true);
+          }}
+        >
+          Year
+        </button>
         <button
           onClick={() => {
             setOptions({ ...options, orientation: view });
@@ -249,7 +257,7 @@ export function Calendar() {
         </button>
       </nav>
 
-      <dialog ref={yearDialog} className="year" aria-label={`All of ${YEAR}`}>
+      <dialog ref={yearDialog} className="year" aria-label={`All of ${YEAR}`} onClose={() => setYearOpen(false)}>
         <header>
           <h2>{YEAR}</h2>
           <button className="close" onClick={() => yearDialog.current?.close()}>Close</button>

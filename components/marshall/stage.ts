@@ -24,6 +24,8 @@ const FIRST_ZOOMIES = [12, 28];
 const NEXT_ZOOMIES = [25, 60];
 /** Then he has worn himself out, until the pointer moves again. */
 const MOST_ZOOMIES = 4;
+/** Milliseconds a button waits for his paw. After that it works without him. */
+const PATIENCE = 800;
 /** Seconds the emojis are left alone before he can't stand the mess. */
 const TIDY_AFTER = 10;
 /** How far he is turned from side-on when he stands still, in radians. */
@@ -65,6 +67,8 @@ export class Stage {
    * pointing at him; when he runs up to it, it is just in the way.
    */
   private post: Point | null = null;
+  /** Where the pointer was when he last ran to it. */
+  private ranTo: Point = { x: -1000, y: -1000 };
   /** The click under way was on him, so nothing behind him should get it. */
   private petted = false;
   /** How fast the pointer is going, in pixels a second, to run just ahead of it. */
@@ -96,6 +100,7 @@ export class Stage {
   /** A click he is still running to, and which paw it wants. */
   private pounce: Paw | null = null;
   private lastPress = -Infinity;
+  private pressedAt = -Infinity;
   /** The toolbar's top edge, while the pointer is over it. */
   private perch: number | null = null;
   /** Where to go back to after pressing a button for a finger. */
@@ -103,10 +108,14 @@ export class Stage {
   /** Emojis waiting for his paw to land on their date. */
   private waiting: string[] = [];
   private lastPat = -Infinity;
+  /** What you clicked, waiting for his paw to press it. */
+  private pressing: { element: HTMLElement; timer: number } | null = null;
   /** An emoji he has been sent to get. */
   private fetching: Piece | null = null;
   private lastScroll = 0;
   private cleaning = false;
+  /** Up on the Year view, where there are no emojis or toolbar. */
+  private above = false;
   private sweeping = false;
   private frame = 0;
   private last = 0;
@@ -136,9 +145,10 @@ export class Stage {
         this.emojis.hit(this.at.x + this.side * REACH * this.unit, this.at.y - 0.12 * this.unit, this.unit * 0.42, this.side, 21);
       } else if (this.pointer) {
         this.smack(this.pointer);
-        press(this.pointer.x, this.pointer.y, this.side);
+        if (!this.above) press(this.pointer.x, this.pointer.y, this.side);
         this.lastPat = performance.now();
         this.spill();
+        this.release();
       }
     };
     window.addEventListener("pointermove", this.point);
@@ -161,6 +171,17 @@ export class Stage {
     this.at = { x: across * width, y: down * floor };
     this.cat.resize(this.unit);
     this.emojis.resize(width, floor);
+  }
+
+  setAbove(above: boolean) {
+    this.above = above;
+    // The button he was reaching for, or the mess he was clearing, is out of sight now.
+    this.perch = null;
+    if (this.home) this.pointer = this.home;
+    this.home = null;
+    if (above && this.cleaning) this.stopCleaning();
+    if (above) this.letGo();
+    this.emojis.untouched = 0;
   }
 
   /** Emojis that fall by themselves, when the calendar opens on their day. */
@@ -191,7 +212,7 @@ export class Stage {
 
   private point = (event: PointerEvent) => {
     const target = event.target as Element;
-    if (target.closest?.("dialog")) return;
+    if (target.closest?.("dialog:not(.year)")) return;
     const { clientX: x, clientY: y } = event;
     const toolbar = target.closest?.("nav");
     if (event.pointerType === "touch") {
@@ -199,7 +220,7 @@ export class Stage {
       if (toolbar) this.home ??= this.pointer ?? { ...this.at };
       else this.home = null;
     }
-    this.busy = !!target.closest?.("nav, .event, .emojis");
+    this.busy = !!target.closest?.("nav, .close, .event, .emojis");
     this.perch = toolbar?.getBoundingClientRect().top ?? null;
     const seconds = Math.min(0.1, Math.max(0.004, (event.timeStamp - this.moved) / 1000));
     if (this.pointer && event.type === "pointermove") {
@@ -230,7 +251,7 @@ export class Stage {
   private press = (event: PointerEvent) => {
     this.point(event);
     this.petted = false;
-    if (this.cleaning || (event.target as Element).closest?.("dialog, .emojis")) return;
+    if (this.cleaning || (event.target as Element).closest?.("dialog:not(.year), .emojis")) return;
     // Your next click puts down whatever he is dragging.
     if (this.emojis.carried || this.fetching) this.letGo();
     else if (this.pointedAt) {
@@ -243,6 +264,7 @@ export class Stage {
     const right = event.button === 2 || (event.button === 0 && event.ctrlKey);
     const twice = event.button === 0 && !right && event.timeStamp - this.lastPress < 350;
     this.lastPress = twice ? -Infinity : event.timeStamp;
+    this.pressedAt = performance.now();
     this.pounce = twice || event.button === 1 ? "both" : right ? "R" : "L";
   };
 
@@ -262,7 +284,7 @@ export class Stage {
       this.itch = Infinity;
       return;
     }
-    if (!resting || this.cleaning || this.emojis.count || document.querySelector("dialog[open]")) {
+    if (!resting || this.cleaning || this.emojis.count || document.querySelector("dialog[open]:not(.year)")) {
       this.itch = 3;
       return;
     }
@@ -314,6 +336,13 @@ export class Stage {
   private get pointedAt() {
     const { pointer, at, unit } = this;
     const strayed = this.post && Math.hypot(at.x - this.post.x, (at.y - this.post.y) / GROUND) > 0.4 * unit;
+    // At the edge of the page there's no room beside the pointer, so he ends up
+    // under it. That's him being in the way, not you pointing at him.
+    if (pointer && Math.hypot(pointer.x - this.ranTo.x, pointer.y - this.ranTo.y) < 8) {
+      const spot = this.beside(pointer);
+      const room = this.inside(spot);
+      if (Math.hypot(spot.x - room.x, spot.y - room.y) > 4) return false;
+    }
     return !strayed && !!pointer && !this.busy && this.cat.covers((pointer.x - at.x) / unit, (pointer.y - at.y) / unit);
   }
 
@@ -332,11 +361,35 @@ export class Stage {
   }
 
   private click = (event: MouseEvent) => {
-    if (!this.petted || !event.detail) return;
-    this.petted = false;
+    // Only real clicks: not the keyboard's, nor the ones he passes on below.
+    if (!event.detail || !event.isTrusted) return;
+    if (this.petted) {
+      this.petted = false;
+      event.stopPropagation();
+      event.preventDefault();
+      return;
+    }
+    const element = (event.target as Element).closest?.<HTMLElement>("button, a");
+    if (!element || element.closest(".event, dialog:not(.year)")) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+    // Another click already? Then the last one has waited long enough.
+    this.release();
+    const coming = this.pounce !== null || (isPat(this.cat.current) && this.lastPat < this.pressedAt);
+    if (!coming || this.cat.current === "fall" || this.cat.current === "purr") return;
     event.stopPropagation();
     event.preventDefault();
+    this.pressing = { element, timer: window.setTimeout(() => this.release(), PATIENCE) };
   };
+
+  /** His paw is down on it, so now it does what it does. */
+  private release() {
+    if (!this.pressing) return;
+    const { element, timer } = this.pressing;
+    this.pressing = null;
+    clearTimeout(timer);
+    if (element.closest("nav")) element.animate([{ scale: 1 }, { scale: 0.88, offset: 0.35 }, { scale: 1 }], 260);
+    element.click();
+  }
 
   /** A right-click is for his right paw, not the browser's menu. */
   private noMenu = (event: Event) => event.preventDefault();
@@ -384,7 +437,7 @@ export class Stage {
     if (this.itch <= 0) this.goWild();
     if (this.goal) this.travel(dt);
     else if (!this.cleaning) this.follow(dt, now);
-    if (!this.cleaning && this.emojis.count && this.emojis.untouched > TIDY_AFTER) {
+    if (!this.cleaning && !this.above && this.emojis.count && this.emojis.untouched > TIDY_AFTER) {
       this.letGo();
       void this.clean();
     }
@@ -438,7 +491,9 @@ smack.animate(SMACK, SMACK_TIME);
       return;
     }
     // Let a pat land before he runs off again.
-    if (isPat(current) && cat.since < (current === "both" ? 0.38 : 0.31)) return;
+    // For the next click he doesn't have to finish the last one.
+    const landed = this.pounce !== null && this.lastPat > this.pressedAt - cat.since * 1000 && cat.impact !== null;
+    if (isPat(current) && !landed && cat.since < (current === "both" ? 0.38 : 0.31)) return;
 
     const piece = this.fetching;
     if (!piece && !this.pointer) {
@@ -498,20 +553,22 @@ smack.animate(SMACK, SMACK_TIME);
       const along = this.chasing && !piece && this.still < 0.06 ? 0.85 : 0;
       // Only coming round to face you, there's no hurry, unless you clicked.
       const hurry = this.chasing || this.pounce || this.perch !== null ? Infinity : 3.4;
-      const pull = Math.min(hurry, Math.max(0.9, left * 9));
+      const pull = Math.min(hurry, Math.max(0.9, left * (this.pounce ? 15 : 9)));
       let wx = (dx / left) * pull + (this.drift.x / unit) * along;
       let wz = (dz / left) * pull + (this.drift.y / unit / GROUND) * along;
       // From far away that would be a teleport, so he has a top speed: a flat-out run.
       const across = Math.hypot(wx, wz * GROUND);
-      const limit = Math.min(1, SPRINT / across);
+      // When you have clicked something, he gets there as fast as it takes.
+      const limit = this.pounce ? 1 : Math.min(1, SPRINT / across);
       wx *= limit;
       wz *= limit;
       // Setting off takes a moment. Turning and slowing down are quicker.
       const now = Math.hypot(this.velocity.x, this.velocity.z);
-      const ease = 1 - Math.exp(-(Math.hypot(wx, wz) > now * 1.15 ? 11 : 24) * dt);
+      const ease = 1 - Math.exp(-(Math.hypot(wx, wz) > now * 1.15 && !this.pounce ? 11 : 24) * dt);
       this.velocity.x += (wx - this.velocity.x) * ease;
       this.velocity.z += (wz - this.velocity.z) * ease;
       const { x: vx, z: vz } = this.velocity;
+      if (this.pointer) this.ranTo = { ...this.pointer };
       const speed = Math.hypot(vx, vz);
       const step = Math.min(1, left / Math.max(speed * dt, 0.0001));
       this.at.x += vx * dt * step * unit;
@@ -757,6 +814,7 @@ smack.animate(SMACK, SMACK_TIME);
     window.removeEventListener("contextmenu", this.noMenu);
     window.removeEventListener("click", this.click, true);
     window.removeEventListener("wheel", this.scroll);
+    this.release();
     this.voice.dispose();
     this.emojis.dispose();
     this.cat.dispose();

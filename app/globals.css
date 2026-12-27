@@ -552,6 +552,16 @@ button {
   pointer-events: none;
 }
 
+/* As a popover, over the Year view, minus the browser's own box. */
+.marshall[popover] {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
 .marshall canvas,
 .mood,
 .smack {
@@ -768,11 +778,6 @@ button {
   border-radius: 10px;
   font-size: 16px;
   font-weight: 600;
-}
-
-/* Gives a little under his paw. */
-.toolbar button:not(:disabled):active {
-  scale: 0.93;
 }
 
 .toolbar .arrow {

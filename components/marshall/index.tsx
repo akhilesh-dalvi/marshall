@@ -13,8 +13,10 @@ export type Shower = { emoji: string; id: number; at: { x: number; y: number } }
  * Marshall, who lives on top of the calendar and follows the pointer.
  * `today` is the emoji of an important day, dropped when the calendar opens
  * on it; `shower` has him tap a date, and its emojis fall, whenever its `id` changes.
+ * `above` is for while the Year view covers the page: he comes along.
  */
-export function MarshallLayer({ today, shower }: { today?: string; shower: Shower }) {
+export function MarshallLayer({ today, shower, above = false }: { today?: string; shower: Shower; above?: boolean }) {
+  const layer = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const emojis = useRef<HTMLDivElement>(null);
   const mood = useRef<HTMLDivElement>(null);
@@ -62,10 +64,22 @@ export function MarshallLayer({ today, shower }: { today?: string; shower: Showe
     if (stage && shower.id) stage.tapDate(Array(SHOWER).fill(shower.emoji), shower.at);
   }, [stage, shower]);
 
+  // An open dialog is drawn over the whole page, whatever its z-index. Only a
+  // popover shown after it goes on top.
+  useEffect(() => {
+    const element = layer.current;
+    if (!above || !element?.showPopover) return;
+    element.popover = "manual";
+    element.showPopover();
+    return () => element.removeAttribute("popover");
+  }, [above]);
+
+  useEffect(() => stage?.setAbove(above), [stage, above]);
+
   return (
     <>
       <div ref={emojis} className="emojis" aria-hidden="true" />
-      <div className="marshall" aria-hidden="true">
+      <div ref={layer} className="marshall" aria-hidden="true">
         <canvas ref={canvas} />
         <Mood ref={mood} />
         <Smack ref={smack} />
