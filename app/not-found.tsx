@@ -28,11 +28,13 @@ export default function NotFound() {
       <div className={styles.panel}>
         <h1>Occupied!</h1>
         <div>
-          <p>There’s no page at this address, and Marshall would like some privacy. Unless you brought a treat.</p>
+          <p>
+            There’s no page at this address, and Marshall would like some privacy. Unless you brought a <strong id="treat">treat</strong>.
+          </p>
           <Link href="/">Back to the calendar</Link>
         </div>
       </div>
-      <MarshallLayer shower={NOTHING} />
+      <MarshallLayer shower={NOTHING} clue="treat" />
     </main>
   );
 }

@@ -45,6 +45,13 @@
   text-wrap: balance;
 }
 
+.panel strong {
+  /* A box of its own, so it can hop when he taps it. */
+  display: inline-block;
+  transform-origin: 50% 100%;
+  font-weight: 800;
+}
+
 .panel a {
   display: inline-grid;
   place-items: center;

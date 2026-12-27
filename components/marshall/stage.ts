@@ -2,7 +2,7 @@ import { GROUND, Marshall, REACH, VIEW, onScreen, type Action } from "./cat";
 import { Emojis, type Piece } from "./emojis";
 import { SMACK, SMACK_TIME } from "./extras";
 import { Gestures } from "./gestures";
-import { press } from "./press";
+import { hop, press } from "./press";
 import { FALL, dropFish, floatHearts, listen, type Secret } from "./secrets";
 import { Voice } from "./voice";
 import { Zoomies } from "./zoomies";
@@ -34,6 +34,10 @@ const POSE = 0.85;
 /** Milliseconds a finger has to rest on him, and how close together taps have to be. */
 const HOLD = 650;
 const TRIPLE = 1500;
+/** Seconds before he points out a clue, then between times, and how often he bothers. */
+const FIRST_CLUE = 2.5;
+const NEXT_CLUE = 12;
+const MOST_CLUES = 4;
 /** How far in front of him his mouth is when he eats, in cat units. */
 const MOUTH = 0.6;
 
@@ -125,6 +129,10 @@ export class Stage {
   private stopListening = () => {};
   private holding: { x: number; y: number; timer: number } | null = null;
   private taps = { count: 0, at: -Infinity };
+  /** A word on the page that he wants you to notice, and the seconds until he taps it. */
+  private clue: { word: HTMLElement; wait: number; left: number } | null = null;
+  /** What he is tapping, if it isn't where the pointer is. */
+  private mark: { word: HTMLElement; at: Point } | null = null;
   /** Up on the Year view, where there are no emojis or toolbar. */
   private above = false;
   private sweeping = false;
@@ -169,6 +177,12 @@ export class Stage {
       if (this.cat.current === "swat") {
         this.voice.noises?.swish(this.pan(this.at.x));
         this.emojis.hit(this.at.x + this.side * REACH * this.unit, this.at.y - 0.12 * this.unit, this.unit * 0.42, this.side, 21);
+      } else if (this.mark) {
+        const { word, at } = this.mark;
+        this.smack(at);
+        hop(word);
+        this.voice.noises?.pat(this.pan(at.x), false);
+        this.voice.noises?.boing(this.pan(at.x));
       } else if (this.pointer) {
         this.smack(this.pointer);
         const pan = this.pan(this.pointer.x);
@@ -489,6 +503,7 @@ export class Stage {
     }
 
     if (this.itch <= 0) this.goWild();
+    this.giveClue(dt);
     if (this.goal) this.travel(dt);
     else if (!this.occupied) this.follow(dt, now);
     if (!this.occupied && !this.above && this.emojis.count && this.emojis.untouched > TIDY_AFTER) {
@@ -782,6 +797,53 @@ smack.animate(SMACK, SMACK_TIME);
 
   /** You know how to ask, so he does it. */
   private async reveal(secret: Secret) {
+    // Then you have no more need of a clue.
+    if (secret === "treat") this.clue = null;
+    await this.perform((job) => (secret === "treat" ? this.eat(job) : this.cuddle(job)));
+  }
+
+  /** Has him point out a word from time to time. */
+  hint(word: HTMLElement | null) {
+    this.clue = word && { word, wait: FIRST_CLUE, left: MOST_CLUES };
+  }
+
+  private giveClue(dt: number) {
+    const { clue } = this;
+    if (!clue) return;
+    clue.wait -= dt;
+    const { current } = this.cat;
+    const free = !this.occupied && !this.wild && !this.pounce && !this.holding && !this.emojis.count;
+    // Not while you're moving about, or he has something to say.
+    const quiet = this.still > 0.8 && (current === "stand" || current === "sit" || current === "loaf");
+    if (clue.wait > 0 || !free || !quiet) return;
+    clue.wait = NEXT_CLUE;
+    if (--clue.left <= 0) this.clue = null;
+    void this.perform((job) => this.pointOut(clue.word, job));
+  }
+
+  /** Over to the word, and a tap on it. */
+  private async pointOut(word: HTMLElement, job: number) {
+    const box = word.getBoundingClientRect();
+    // From after the word if there's room, so he doesn't stand on what it says.
+    const side = box.right + 0.95 * this.unit < this.width ? -1 : 1;
+    const at = { x: side < 0 ? box.right - 4 : box.left + 4, y: box.y + box.height * 0.6 };
+    this.side = side;
+    await this.dash(this.inside(this.beside(at)));
+    if (job !== this.job) return;
+    this.side = side;
+    this.faceYou();
+    this.cat.play("stand");
+    await this.wait(0.22);
+    if (job !== this.job) return;
+    this.mark = { word, at };
+    this.cat.play("pat", side > 0 ? "R" : "L");
+    // A look at you, to see if you got it.
+    await this.wait(1.15);
+    this.mark = null;
+  }
+
+  /** Does something from start to finish, then comes back to you. */
+  private async perform(act: (job: number) => Promise<void>) {
     if (this.secret || document.querySelector("dialog[open]:not(.year)")) return;
     if (this.cleaning) this.stopCleaning();
     const job = ++this.job;
@@ -795,11 +857,13 @@ smack.animate(SMACK, SMACK_TIME);
     this.speed = 0;
     this.velocity = { x: 0, z: 0 };
     this.cat.touch = null;
-    if (secret === "treat") await this.eat(job);
-    else await this.cuddle(job);
+    await act(job);
     if (job !== this.job) return;
     // Then back to you. A finger leaves no pointer, so back to his spot.
-    this.pointer ??= before;
+    this.pointer ??= {
+      x: before.x + this.side * Math.cos(POSE) * REACH * this.unit,
+      y: before.y + (Math.sin(POSE) * REACH * GROUND - 0.05) * this.unit,
+    };
     this.still = 0;
     this.secret = false;
   }

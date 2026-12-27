@@ -44,3 +44,19 @@ export function press(x: number, y: number, side: 1 | -1) {
   date?.querySelector(".emoji")?.animate(JUMP, { duration: 950, delay: 130 });
   return !!date;
 }
+
+/** Makes a word hop when he taps it. */
+export function hop(word: HTMLElement) {
+  word.animate(
+    [
+      { transform: "none", easing: "ease-out" },
+      { transform: "scale(1.12, 0.6)", offset: 0.08 },
+      { transform: "scale(1.12, 0.6)", offset: 0.2, easing: "cubic-bezier(0.15, 0.8, 0.4, 1)" },
+      { transform: "translateY(-45%) rotate(-5deg) scale(1.18, 1.3)", offset: 0.4, easing: "cubic-bezier(0.6, 0, 0.9, 0.5)" },
+      { transform: "scale(1.1, 0.8)", offset: 0.62, easing: "ease-out" },
+      { transform: "translateY(-14%) rotate(2deg) scale(0.99, 1.08)", offset: 0.78, easing: "ease-in" },
+      { transform: "none" },
+    ],
+    { duration: 950 },
+  );
+}

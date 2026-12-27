@@ -9,16 +9,17 @@ const SHOWER = 14;
 
 export type Shower = { emoji: string; id: number; at: { x: number; y: number } };
 
-type Props = { today?: string; shower: Shower; page?: number; flipped?: boolean; above?: boolean };
+type Props = { today?: string; shower: Shower; page?: number; flipped?: boolean; above?: boolean; clue?: string };
 
 /**
  * Marshall, who lives on top of the calendar and follows the pointer.
  * `today` is the emoji of an important day, dropped when the calendar opens
  * on it; `shower` has him tap a date, and its emojis fall, whenever its `id` changes.
  * `page` and `flipped` are what the calendar shows, so that turning either can be heard.
+ * `clue` is the id of a word he runs over to and taps now and then, until you get it.
  * `above` is for while the Year view covers the page: he comes along.
  */
-export function MarshallLayer({ today, shower, page = 0, flipped = false, above = false }: Props) {
+export function MarshallLayer({ today, shower, page = 0, flipped = false, above = false, clue }: Props) {
   const layer = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const emojis = useRef<HTMLDivElement>(null);
@@ -83,6 +84,7 @@ export function MarshallLayer({ today, shower, page = 0, flipped = false, above 
   }, [above]);
 
   useEffect(() => stage?.setAbove(above), [stage, above]);
+  useEffect(() => stage?.hint(clue ? document.getElementById(clue) : null), [stage, clue]);
 
   const showing = useRef({ page, flipped });
   useEffect(() => {

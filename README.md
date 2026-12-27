@@ -24,7 +24,7 @@ Best with the sound on. The meows and purrs are really his.
 | Leave the emojis lying about | Gives them a look, then tidies every one of them off the page |
 | Do nothing | Meows for attention, naps, and sooner or later gets the zoomies |
 
-The real Marshall doesn’t bite, and has never pushed a thing off a table. He would do anything for a treat, though.
+The real Marshall doesn’t bite, and has never pushed a thing off a table. He would do anything for a **treat**, though.
 
 [![Marshall sprinting, tapping, meowing, glaring, falling over, rolling and napping](docs/moves.webp)](https://marshall.akhileshdalvi.com/catwalk)
 
