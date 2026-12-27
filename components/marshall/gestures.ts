@@ -10,8 +10,8 @@ export class Gestures {
   /** How much it has moved lately, in pixels. Fades within a second or so. */
   private energy = 0;
 
-  /** Feed it every move. `size` is the screen's width. */
-  move(point: Point, at: number, size: number): "shake" | "rub" | null {
+  /** Feed it every move. `size` is the screen's width. A finger strokes wider and slower than a cursor. */
+  move(point: Point, at: number, size: number, finger = false): "shake" | "rub" | null {
     const { last } = this;
     this.last = { ...point, at };
     if (!last) return null;
@@ -31,15 +31,15 @@ export class Gestures {
     }
     this.run += distance;
     this.way = { x: this.way.x * 0.5 + dx, y: this.way.y * 0.5 + dy };
-    this.turns = this.turns.filter((turn) => at - turn.at < 1500);
+    this.turns = this.turns.filter((turn) => at - turn.at < (finger ? 2400 : 1500));
 
     const across = Math.min(1440, Math.max(500, size));
-    const wide = this.turns.filter((turn) => at - turn.at < 1100 && turn.length > 0.1 * across);
+    const wide = this.turns.filter((turn) => at - turn.at < 1100 && turn.length > (finger ? 0.18 : 0.1) * across);
     if (this.energy > across * 2.6 || (wide.length >= 4 && this.energy > across * 0.9)) return this.found("shake");
 
     // Only the latest strokes: getting to him in the first place is one long one.
     const strokes = this.turns.slice(-5);
-    if (strokes.length === 5 && strokes.every(({ length }) => length < 0.08 * across)) return this.found("rub");
+    if (strokes.length === 5 && strokes.every(({ length }) => length < (finger ? 0.17 : 0.08) * across)) return this.found("rub");
     return null;
   }
 

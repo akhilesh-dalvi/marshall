@@ -21,6 +21,7 @@ Best with the sound on. The meows and purrs are really his.
 | Scroll | Rolls up into a ball |
 | Click a date with an emoji on it | Sets off a shower of them |
 | Drag or throw an emoji | Helps you pull it |
+| Drag his rainbow toy, on a phone or tablet | Chases it, bats it, and carries it home in his mouth |
 | Leave the emojis lying about | Gives them a look, then tidies every one of them off the page |
 | Do nothing | Meows for attention, naps, and sooner or later gets the zoomies |
 

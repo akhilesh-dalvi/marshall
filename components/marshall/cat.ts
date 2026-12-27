@@ -354,6 +354,17 @@ export class Marshall {
     );
   }
 
+  /** Whether we see his back rather than his face. */
+  get away() {
+    return Math.sin(this.face) > 0.2;
+  }
+
+  /** Where his mouth is, in cat units from the spot he stands on. */
+  get lips() {
+    const [[head]] = this.skeleton();
+    return { x: head.x + Math.cos(this.face) * 0.27, y: head.y - Math.sin(this.face) * 0.27 * GROUND + 0.1 };
+  }
+
   /** Whether a point is on his head or body, in cat units from the spot he stands on. */
   covers(x: number, y: number) {
     const [[head, , chest, hips]] = this.skeleton();

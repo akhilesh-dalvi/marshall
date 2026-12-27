@@ -4,6 +4,7 @@ import { SMACK, SMACK_TIME } from "./extras";
 import { Gestures } from "./gestures";
 import { hop, press } from "./press";
 import { FALL, dropFish, floatHearts, listen, type Secret } from "./secrets";
+import { Toy } from "./toy";
 import { Voice } from "./voice";
 import { Zoomies } from "./zoomies";
 
@@ -40,6 +41,9 @@ const NEXT_CLUE = 12;
 const MOST_CLUES = 4;
 /** How far in front of him his mouth is when he eats, in cat units. */
 const MOUTH = 0.6;
+/** How often he bats his toy once you let go of it, and the seconds until he puts it back. */
+const BATS = 3;
+const PUT_BACK = 3;
 
 type Point = { x: number; y: number };
 type Paw = "L" | "R" | "both";
@@ -133,6 +137,20 @@ export class Stage {
   private clue: { word: HTMLElement; wait: number; left: number } | null = null;
   /** What he is tapping, if it isn't where the pointer is. */
   private mark: { word: HTMLElement; at: Point } | null = null;
+  /** His rainbow toy, on screens where there is no cursor to follow. */
+  private toy: Toy | null = null;
+  /** The toy is what he is after, rather than the last place you tapped. */
+  private playing = false;
+  /** How many times he will still bat it, and the seconds until he does. */
+  private bats = 0;
+  private batIn = 0;
+  /** The paw on its way is meant for the toy. */
+  private batting = false;
+  /** On his way to put the toy back, and carrying it. */
+  private returning = false;
+  private towing = false;
+  /** Seconds until the toy wriggles, to be noticed, and how often it still will. */
+  private wriggle = { wait: 4, left: 5 };
   /** Up on the Year view, where there are no emojis or toolbar. */
   private above = false;
   private sweeping = false;
@@ -183,6 +201,13 @@ export class Stage {
         hop(word);
         this.voice.noises?.pat(this.pan(at.x), false);
         this.voice.noises?.boing(this.pan(at.x));
+      } else if (this.batting && this.toy) {
+        this.batting = false;
+        this.lastPat = performance.now();
+        this.smack(this.toy.spot);
+        const both = this.cat.current === "both";
+        this.voice.noises?.pat(this.pan(this.toy.spot.x), both);
+        this.toy.bat(this.side, both);
       } else if (this.pointer) {
         this.smack(this.pointer);
         const pan = this.pan(this.pointer.x);
@@ -197,6 +222,17 @@ export class Stage {
     window.addEventListener("pointerdown", this.press);
     window.addEventListener("pointercancel", this.cancel);
     window.addEventListener("pointerup", this.lift);
+    // Nothing to hover with means no cursor.
+    if (window.matchMedia("(hover: none) and (pointer: coarse)").matches) {
+      this.toy = new Toy(effects.props, {
+        onGrab: () => this.takeToy(),
+        onMove: (finger, at) => this.gesture(finger, at, true),
+        onDrop: () => {
+          this.bats = BATS;
+          this.batIn = 0.1;
+        },
+      });
+    }
     this.stopListening = listen((secret) => void this.reveal(secret));
     window.addEventListener("contextmenu", this.noMenu);
     window.addEventListener("click", this.click, true);
@@ -215,6 +251,7 @@ export class Stage {
     this.at = { x: across * width, y: down * floor };
     this.cat.resize(this.unit);
     this.emojis.resize(width, floor);
+    this.toy?.resize(width, floor, this.basket);
   }
 
   /** The calendar has turned a page, or the picture has flipped over. */
@@ -230,6 +267,8 @@ export class Stage {
     this.home = null;
     if (above && this.cleaning) this.stopCleaning();
     if (above) this.letGo();
+    // His toy stays behind on the calendar.
+    if (above) this.dropToy();
     this.emojis.untouched = 0;
   }
 
@@ -269,7 +308,8 @@ export class Stage {
 
   private point = (event: PointerEvent) => {
     const target = event.target as Element;
-    if (target.closest?.("dialog:not(.year)")) return;
+    if (target.closest?.("dialog:not(.year), .toy")) return;
+    this.dropToy();
     const { clientX: x, clientY: y } = event;
     const toolbar = target.closest?.("nav");
     if (event.pointerType === "touch") {
@@ -292,8 +332,13 @@ export class Stage {
     this.still = 0;
     if (this.emojis.carried) this.emojis.untouched = 0;
 
-    if (event.type !== "pointermove" || event.pointerType === "touch" || this.occupied) return;
-    const gesture = this.gestures.move(this.pointer, event.timeStamp, this.width);
+    if (event.type === "pointermove" && event.pointerType !== "touch") this.gesture(this.pointer, event.timeStamp);
+  };
+
+  /** Shaken about, or stroked? */
+  private gesture(at: Point, when: number, finger = false) {
+    if (this.occupied) return;
+    const gesture = this.gestures.move(at, when, this.width, finger);
     if (!gesture || this.rest > 0) return;
     if (gesture === "shake") {
       this.letGo();
@@ -305,9 +350,10 @@ export class Stage {
       this.cat.play("purr");
       this.rest = 4;
     }
-  };
+  }
 
   private press = (event: PointerEvent) => {
+    if ((event.target as Element).closest?.(".toy")) return;
     this.point(event);
     this.petted = false;
     if (this.occupied || (event.target as Element).closest?.("dialog:not(.year), .emojis")) return;
@@ -485,7 +531,7 @@ export class Stage {
   private tick = (now: number) => {
     this.frame = requestAnimationFrame(this.tick);
     // Breathing in his sleep doesn't need sixty pictures a second.
-    if (this.cat.current === "loaf" && this.still > 1 && !this.emojis.count && now - this.last < 45) return;
+    if (this.cat.current === "loaf" && this.still > 1 && !this.emojis.count && !this.toy?.moving && now - this.last < 45) return;
     const dt = Math.min(0.05, (now - (this.last || now)) / 1000);
     this.last = now;
     this.still += dt;
@@ -502,6 +548,7 @@ export class Stage {
       }
     }
 
+    this.play(dt);
     if (this.itch <= 0) this.goWild();
     this.giveClue(dt);
     if (this.goal) this.travel(dt);
@@ -802,6 +849,123 @@ smack.animate(SMACK, SMACK_TIME);
     await this.perform((job) => (secret === "treat" ? this.eat(job) : this.cuddle(job)));
   }
 
+  // ---------- His toy ----------
+
+  /** Where the toy lives: at the foot of the picture, clear of the dates. */
+  private get basket(): Point {
+    return this.floor > this.width ? { x: this.width * 0.54, y: this.floor * 0.53 } : { x: this.width * 0.42, y: this.floor * 0.9 };
+  }
+
+  /** It's in your fingers, so everything else can wait. */
+  private takeToy() {
+    if (this.cleaning) this.stopCleaning();
+    if (this.returning) {
+      this.job++;
+      this.returning = false;
+      this.towing = false;
+      this.secret = false;
+      this.goal = null;
+    }
+    this.letGo();
+    this.lift();
+    this.pounce = null;
+    this.batting = false;
+    this.playing = true;
+    this.busy = false;
+    this.bats = 0;
+    this.batIn = 0.9;
+    this.wriggle.left = 0;
+    this.voice.noises?.pluck(this.pan(this.toy!.spot.x));
+  }
+
+  /** You're after something else, so he is too. */
+  private dropToy() {
+    this.toy?.release();
+    this.playing = false;
+    this.bats = 0;
+    this.batting = false;
+  }
+
+  /** He goes wherever the toy goes, and can't keep his paws off it. */
+  private play(dt: number) {
+    const { toy } = this;
+    if (!toy || this.above) return;
+    if (this.towing) toy.carry(this.mouth, !this.cat.away);
+    toy.step(dt);
+    this.wriggle.wait -= dt;
+    if (this.wriggle.left > 0 && this.wriggle.wait <= 0) {
+      this.wriggle = { wait: 5, left: this.wriggle.left - 1 };
+      toy.twitch();
+    }
+
+    if (this.playing && !this.towing) {
+      const { spot } = toy;
+      const { pointer } = this;
+      if (toy.held) {
+        this.emojis.untouched = 0;
+        this.itch = Math.max(this.itch, 5);
+      }
+      const gone = pointer ? Math.hypot(spot.x - pointer.x, spot.y - pointer.y) : Infinity;
+      if (gone > 0.6) {
+        this.drift.x += ((spot.x - (pointer?.x ?? spot.x)) / dt - this.drift.x) * 0.3;
+        this.drift.y += ((spot.y - (pointer?.y ?? spot.y)) / dt - this.drift.y) * 0.3;
+        this.perch = null;
+        this.pointer = spot;
+        this.caught = false;
+        this.still = 0;
+        this.calm();
+      }
+      this.batIn -= dt;
+      const { current } = this.cat;
+      const beside = !this.occupied && !this.pounce && !this.chasing && (current === "stand" || current === "sit");
+      if (this.batIn <= 0 && beside && this.still > 0.12 && (toy.held || this.bats > 0)) {
+        if (!toy.held) this.bats--;
+        this.batIn = toy.held ? 0.9 + Math.random() * 1.6 : 0.35 + Math.random() * 0.5;
+        this.batting = true;
+        this.pounce = Math.random() < 0.3 ? "both" : Math.random() < 0.5 ? "L" : "R";
+      }
+    }
+
+    // Done with it, and it's lying on the dates or the button in the corner:
+    // back where it belongs.
+    if (toy.held || this.bats > 0 || toy.idle < PUT_BACK || this.still < 1.2 || !this.atEase) return;
+    const { basket } = this;
+    const { spot } = toy;
+    const onDates = this.floor > this.width ? spot.y > basket.y + 26 : spot.x > this.width * 0.46;
+    const inCorner = spot.x < 150 && spot.y > basket.y - 60;
+    if (onDates || inCorner) void this.perform((job) => this.putBack(toy, job));
+  }
+
+  private get mouth(): Point {
+    const { x, y } = this.cat.lips;
+    return { x: this.at.x + x * this.unit, y: this.at.y + y * this.unit };
+  }
+
+  /** Off with it in his mouth. */
+  private async putBack(toy: Toy, job: number) {
+    this.returning = true;
+    const { spot } = toy;
+    this.side = spot.x > this.at.x ? 1 : -1;
+    await this.dash(this.inside(this.beside(spot)), RUN);
+    if (job !== this.job) return;
+    this.towing = true;
+    this.voice.noises?.pluck(this.pan(spot.x));
+    const { basket } = this;
+    await this.dash(this.inside({ x: basket.x - this.side * 0.3 * this.unit, y: basket.y - 0.02 * this.unit }), RUN * 0.8);
+    if (job !== this.job) return;
+    this.returning = false;
+    this.towing = false;
+    toy.carry(null);
+    if (this.playing) this.pointer = toy.spot;
+  }
+
+  /** Free to start something of his own. */
+  private get atEase() {
+    const { current } = this.cat;
+    const free = !this.occupied && !this.wild && !this.pounce && !this.holding && !this.emojis.count;
+    return free && (current === "stand" || current === "sit" || current === "loaf");
+  }
+
   /** Has him point out a word from time to time. */
   hint(word: HTMLElement | null) {
     this.clue = word && { word, wait: FIRST_CLUE, left: MOST_CLUES };
@@ -811,11 +975,8 @@ smack.animate(SMACK, SMACK_TIME);
     const { clue } = this;
     if (!clue) return;
     clue.wait -= dt;
-    const { current } = this.cat;
-    const free = !this.occupied && !this.wild && !this.pounce && !this.holding && !this.emojis.count;
     // Not while you're moving about, or he has something to say.
-    const quiet = this.still > 0.8 && (current === "stand" || current === "sit" || current === "loaf");
-    if (clue.wait > 0 || !free || !quiet) return;
+    if (clue.wait > 0 || this.still < 0.8 || !this.atEase) return;
     clue.wait = NEXT_CLUE;
     if (--clue.left <= 0) this.clue = null;
     void this.perform((job) => this.pointOut(clue.word, job));
@@ -919,7 +1080,7 @@ smack.animate(SMACK, SMACK_TIME);
   }
 
   /** Flat out to a spot anywhere on the page. */
-  private dash(to: Point) {
+  private dash(to: Point, speed = SPRINT * 0.85) {
     const dx = to.x - this.at.x;
     const dz = (to.y - this.at.y) / GROUND;
     if (Math.hypot(dx, dz) < 0.1 * this.unit) return Promise.resolve();
@@ -927,7 +1088,7 @@ smack.animate(SMACK, SMACK_TIME);
     this.cat.heading = -Math.atan2(dz, dx);
     this.cat.play("run");
     return new Promise<void>((done) => {
-      this.goal = { ...to, speed: SPRINT * 0.85, done };
+      this.goal = { ...to, speed, done };
     });
   }
 
@@ -1035,6 +1196,7 @@ smack.animate(SMACK, SMACK_TIME);
     window.removeEventListener("click", this.click, true);
     window.removeEventListener("wheel", this.scroll);
     this.release();
+    this.toy?.dispose();
     this.voice.dispose();
     this.emojis.dispose();
     this.cat.dispose();
