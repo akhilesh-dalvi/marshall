@@ -1,39 +1,82 @@
-# Marshall 2027
+# Marshall
 
-A printable 2027 calendar built with Next.js.
+**[marshall.akhileshdalvi.com](https://marshall.akhileshdalvi.com)**
+
+A 2027 calendar starring Marshall. He may look grumpy, but he is the sweetest, most patient cat, and he always wants to be right beside you.
+
+So on this page, he is. He runs after your cursor, presses the buttons for you and tidies up after you.
+
+![Marshall runs after the cursor, taps a date and tidies a pile of emojis off the page](docs/marshall.gif)
+
+Best with the sound on. The meows and purrs are really his.
+
+## Things to try
+
+| You | Marshall |
+| --- | --- |
+| Click anything | Runs over and taps it with his paw |
+| Click right on him | Meows |
+| Rub him gently with the cursor | Purrs |
+| Shake the cursor hard | Gets dizzy and falls over |
+| Scroll | Rolls up into a ball |
+| Click a date with an emoji on it | Sets off a shower of them |
+| Drag or throw an emoji | Helps you pull it |
+| Leave the emojis lying about | Gives them a look, then tidies every one of them off the page |
+| Do nothing | Meows for attention, naps, and sooner or later gets the zoomies |
+
+The real Marshall doesn’t bite, and has never pushed a thing off a table.
+
+[![Marshall sprinting, tapping, meowing, glaring, falling over, rolling and napping](docs/moves.webp)](https://marshall.akhileshdalvi.com/catwalk)
+
+All 20 of his moves are on [his catwalk](https://marshall.akhileshdalvi.com/catwalk), where you can slow them down and step through them frame by frame.
+
+## The calendar
+
+![All twelve months, each with its own picture of Marshall](docs/year.webp)
+
+- Every month has its own picture. Click it to see the photo it was drawn from.
+- It prints on A4, horizontal or vertical, as a cover and twelve months. Marshall stays out of the way.
+- It works on phones too.
+
+## How he works
+
+There are no images or 3D models of the little Marshall. His body, coat and every movement are worked out in code while you watch, with [Three.js](https://threejs.org) drawing him and [Matter.js](https://brm.io/matter-js/) making the emojis fall and bounce. The site is built with [Next.js](https://nextjs.org).
+
+He is all in [`components/marshall`](components/marshall):
+
+| File | What it does |
+| --- | --- |
+| [`body.ts`](components/marshall/body.ts) | His shape and skeleton |
+| [`looks.ts`](components/marshall/looks.ts) | His coat, eyes and outline |
+| [`cat.ts`](components/marshall/cat.ts) | How he moves |
+| [`stage.ts`](components/marshall/stage.ts) | How he behaves on the page |
+| [`zoomies.ts`](components/marshall/zoomies.ts) | Plans a mad dash that never leaves the screen |
+| [`gestures.ts`](components/marshall/gestures.ts) | Tells a gentle rub from a wild shake |
+| [`emojis.ts`](components/marshall/emojis.ts) | The falling emojis |
+| [`voice.ts`](components/marshall/voice.ts) | His real meows, chirps and purrs |
+| [`foley.ts`](components/marshall/foley.ts) | Paw taps, footsteps and other small noises, made in code |
+
+## Run it yourself
+
+You need [Node.js](https://nodejs.org) and [pnpm](https://pnpm.io).
 
 ```sh
+git clone https://github.com/akhilesh-dalvi/marshall.git
+cd marshall
 pnpm install
 pnpm dev
 ```
 
-## Changing things
+Then open [localhost:3000](http://localhost:3000).
 
-Everything on a page is set in `lib/pages.ts`: the cover, then January to December.
+To make it about your own cat, start with [`lib/pages.ts`](lib/pages.ts). It holds the picture, colours and important dates of every month:
 
-- **Important days:** add them to that month as
-  `days: { 9: { emoji: "🎂", what: "Akhilesh’s birthday" } }`. The emoji sits on the date,
-  also in print; pointing at it or tapping it shows the label.
-  Opening the calendar on that day, or clicking the date, makes the emoji fall.
-- **Picture:** save it in `art/`, about 1250 × 1250 px or larger, import it and use it
-  as `art.src`. If the crop cuts off something important, change `focus` (across, down).
-- **Original photo:** saved in `art/photos/` and shown by clicking the picture. Set
-  `whole: true` to show it uncropped.
+```ts
+days: { 14: { emoji: "🎂", what: "Whiskers’ birthday" } }
+```
 
-## Deploying
+## Licence
 
-Import the repository at vercel.com/new. No settings or environment variables are needed.
+The code is under the [MIT licence](LICENSE), so do what you like with it.
 
-## Marshall
-
-Every move, frame by frame, with what sets it off, is at `/catwalk`. The calendar doesn’t link
-to it. The list is in `components/marshall/clips.ts`, filmed from the same code he runs on.
-
-He follows the pointer, pats what you click (left and right paw), presses the toolbar
-buttons, and meows when you click on him, naps when you stop, and gets the zoomies if you stay still. Shake the pointer hard and he falls over; rub it gently and
-he purrs; scroll and he rolls. Drag an emoji and he pulls it along, or click one and he
-fetches it. He tidies them all up once you leave them alone. He is built in code in `components/marshall/`: `body.ts` is his
-shape, `looks.ts` his coat and face, `cat.ts` his movements, `emojis.ts` the falling emojis,
-`press.ts` is what a date
-does when he taps it, `foley.ts` makes the pats, pops and patter, `voice.ts` plays the recordings of him in `public/sounds/`, `zoomies.ts` steers him when he tears about, `gestures.ts` spots shakes and rubs, and `stage.ts` is how he behaves on the page. He stays away for people who have asked their
-device for reduced motion, and he never prints.
+Marshall himself isn’t. The pictures and photos in [`art`](art) and [`docs`](docs), the app icon and the recordings in [`public/sounds`](public/sounds) are not covered by it, so please don’t reuse them. Use your own cat instead.
