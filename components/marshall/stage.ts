@@ -3,6 +3,7 @@ import { Emojis, type Piece } from "./emojis";
 import { SMACK, SMACK_TIME } from "./extras";
 import { Gestures } from "./gestures";
 import { press } from "./press";
+import { FALL, dropFish, floatHearts, listen, type Secret } from "./secrets";
 import { Voice } from "./voice";
 import { Zoomies } from "./zoomies";
 
@@ -30,6 +31,11 @@ const PATIENCE = 800;
 const TIDY_AFTER = 10;
 /** How far he is turned from side-on when he stands still, in radians. */
 const POSE = 0.85;
+/** Milliseconds a finger has to rest on him, and how close together taps have to be. */
+const HOLD = 650;
+const TRIPLE = 1500;
+/** How far in front of him his mouth is when he eats, in cat units. */
+const MOUTH = 0.6;
 
 type Point = { x: number; y: number };
 type Paw = "L" | "R" | "both";
@@ -38,7 +44,7 @@ const between = ([least, most]: number[]) => least + Math.random() * (most - lea
 
 const isPat = (action: Action) => action === "pat" || action === "both";
 
-export type Effects = { mood: HTMLElement; smack: SVGElement };
+export type Effects = { mood: HTMLElement; smack: SVGElement; props: HTMLElement };
 
 /**
  * Marshall on the page: he runs after the pointer, pats what you click, drags
@@ -114,6 +120,11 @@ export class Stage {
   private fetching: Piece | null = null;
   private lastScroll = 0;
   private cleaning = false;
+  /** In the middle of something you asked for in secret. */
+  private secret = false;
+  private stopListening = () => {};
+  private holding: { x: number; y: number; timer: number } | null = null;
+  private taps = { count: 0, at: -Infinity };
   /** Up on the Year view, where there are no emojis or toolbar. */
   private above = false;
   private sweeping = false;
@@ -152,7 +163,7 @@ export class Stage {
       if (this.cat.current === "haul") this.voice.noises?.scuff(this.pan(this.at.x), Math.min(1, this.speed / this.unit / 7));
       else if (this.cat.current === "roll") this.voice.noises?.tumble(this.pan(this.at.x));
       // His feet, only when he is really going for it. All day long would be too much.
-      else if (this.wild || this.sweeping) this.voice.noises?.patter(this.pan(this.at.x));
+      else if (this.wild || this.sweeping || this.secret) this.voice.noises?.patter(this.pan(this.at.x));
     };
     this.cat.onHit = () => {
       if (this.cat.current === "swat") {
@@ -171,6 +182,8 @@ export class Stage {
     window.addEventListener("pointermove", this.point);
     window.addEventListener("pointerdown", this.press);
     window.addEventListener("pointercancel", this.cancel);
+    window.addEventListener("pointerup", this.lift);
+    this.stopListening = listen((secret) => void this.reveal(secret));
     window.addEventListener("contextmenu", this.noMenu);
     window.addEventListener("click", this.click, true);
     window.addEventListener("wheel", this.scroll, { passive: true });
@@ -214,6 +227,14 @@ export class Stage {
   /** You clicked an important date at `date`: he taps it, and that sets its emojis off. */
   tapDate(emojis: string[], date: Point) {
     this.waiting.push(...emojis);
+    const now = performance.now();
+    this.taps = { count: now - this.taps.at < TRIPLE ? this.taps.count + 1 : 1, at: now };
+    if (this.taps.count >= 3 && emojis[0] === "💖") {
+      this.taps.count = 0;
+      this.spill();
+      void this.reveal("love");
+    }
+    if (this.secret) return this.spill();
     // Your press has usually sent his paw down already.
     if (performance.now() - this.lastPat < 400) return this.spill();
     if (this.cleaning) this.stopCleaning();
@@ -250,13 +271,14 @@ export class Stage {
       this.drift.y += ((y - this.pointer.y) / seconds - this.drift.y) * 0.35;
     }
     this.moved = event.timeStamp;
+    if (this.holding && Math.hypot(x - this.holding.x, y - this.holding.y) > 14) this.lift();
     this.calm();
     if (!this.pointer || Math.hypot(x - this.pointer.x, y - this.pointer.y) > 1) this.caught = false;
     this.pointer = { x, y };
     this.still = 0;
     if (this.emojis.carried) this.emojis.untouched = 0;
 
-    if (event.type !== "pointermove" || event.pointerType === "touch" || this.cleaning) return;
+    if (event.type !== "pointermove" || event.pointerType === "touch" || this.occupied) return;
     const gesture = this.gestures.move(this.pointer, event.timeStamp, this.width);
     if (!gesture || this.rest > 0) return;
     if (gesture === "shake") {
@@ -274,12 +296,14 @@ export class Stage {
   private press = (event: PointerEvent) => {
     this.point(event);
     this.petted = false;
-    if (this.cleaning || (event.target as Element).closest?.("dialog:not(.year), .emojis")) return;
+    if (this.occupied || (event.target as Element).closest?.("dialog:not(.year), .emojis")) return;
     // Your next click puts down whatever he is dragging.
     if (this.emojis.carried || this.fetching) this.letGo();
     else if (this.pointedAt) {
       this.petted = true;
       this.pet();
+      this.lift();
+      this.holding = { x: event.clientX, y: event.clientY, timer: window.setTimeout(() => void this.reveal("treat"), HOLD) };
       return;
     }
     // Two quick clicks, or the middle button, get both paws.
@@ -296,7 +320,7 @@ export class Stage {
     this.wild = null;
     this.zoomies = 0;
     this.itch = between(FIRST_ZOOMIES);
-    if (this.cat.current === "crouch") this.cat.play("stand");
+    if (this.cat.current === "crouch" && !this.secret) this.cat.play("stand");
   }
 
   /** Picks a mad dash from side to side, all over the page. */
@@ -307,7 +331,7 @@ export class Stage {
       this.itch = Infinity;
       return;
     }
-    if (!resting || this.cleaning || this.emojis.count || document.querySelector("dialog[open]:not(.year)")) {
+    if (!resting || this.occupied || this.emojis.count || document.querySelector("dialog[open]:not(.year)")) {
       this.itch = 3;
       return;
     }
@@ -420,10 +444,17 @@ export class Stage {
   /** A swipe to another month isn't a click. */
   private cancel = () => {
     this.pounce = null;
+    this.lift();
+  };
+
+  /** No longer holding him. */
+  private lift = () => {
+    if (this.holding) clearTimeout(this.holding.timer);
+    this.holding = null;
   };
 
   private scroll = (event: WheelEvent) => {
-    if (this.cleaning || this.cat.current === "fall" || (event.target as Element).closest?.("dialog")) return;
+    if (this.occupied || this.cat.current === "fall" || (event.target as Element).closest?.("dialog")) return;
     const amount = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
     if (Math.abs(amount) < 2) return;
     this.letGo();
@@ -459,8 +490,8 @@ export class Stage {
 
     if (this.itch <= 0) this.goWild();
     if (this.goal) this.travel(dt);
-    else if (!this.cleaning) this.follow(dt, now);
-    if (!this.cleaning && !this.above && this.emojis.count && this.emojis.untouched > TIDY_AFTER) {
+    else if (!this.occupied) this.follow(dt, now);
+    if (!this.occupied && !this.above && this.emojis.count && this.emojis.untouched > TIDY_AFTER) {
       this.letGo();
       void this.clean();
     }
@@ -726,10 +757,11 @@ smack.animate(SMACK, SMACK_TIME);
     const mx = x - this.at.x;
     const my = y - this.at.y;
     const left = Math.hypot(mx, my);
-    this.speed = speed * this.unit;
+    // Clearing up he runs right through. Otherwise he slows down as he arrives.
+    this.speed = (this.cleaning ? speed : Math.min(speed, 1.4 + (left / this.unit) * 6)) * this.unit;
     const step = this.speed * dt;
     // No need to finish the run once there's nothing left to clear.
-    const swept = !this.emojis.count;
+    const swept = this.cleaning && !this.emojis.count;
     if (left <= step || swept) {
       if (!swept) this.at = { x, y };
       this.speed = 0;
@@ -741,6 +773,98 @@ smack.animate(SMACK, SMACK_TIME);
     this.at.y += (my / left) * step;
     // Only once he is down on the floor with them.
     if (this.sweeping && this.at.y > this.floor - 0.4 * this.unit) this.emojis.push(this.at.x, this.floor, this.unit, this.side, this.speed);
+  }
+
+  /** Too busy to follow you about. */
+  private get occupied() {
+    return this.cleaning || this.secret;
+  }
+
+  /** You know how to ask, so he does it. */
+  private async reveal(secret: Secret) {
+    if (this.secret || document.querySelector("dialog[open]:not(.year)")) return;
+    if (this.cleaning) this.stopCleaning();
+    const job = ++this.job;
+    const before = { ...this.at };
+    this.secret = true;
+    this.letGo();
+    this.calm();
+    this.pounce = null;
+    this.chasing = false;
+    this.perch = null;
+    this.speed = 0;
+    this.velocity = { x: 0, z: 0 };
+    this.cat.touch = null;
+    if (secret === "treat") await this.eat(job);
+    else await this.cuddle(job);
+    if (job !== this.job) return;
+    // Then back to you. A finger leaves no pointer, so back to his spot.
+    this.pointer ??= before;
+    this.still = 0;
+    this.secret = false;
+  }
+
+  /** A fish! */
+  private async eat(job: number) {
+    const { unit, width, floor } = this;
+    // Over on the side with more room, so there's a run to it.
+    const side = this.at.x < width / 2 ? 1 : -1;
+    const x = width / 2 + side * width * (0.14 + Math.random() * 0.2);
+    const y = Math.min(floor - 0.1 * unit, Math.max(1.8 * unit, floor * (0.55 + Math.random() * 0.35)));
+    const fish = dropFish(this.effects.props, x, y, 0.55 * unit, side);
+    this.side = side;
+    this.faceYou();
+    this.cat.play("crouch");
+    await this.wait(FALL);
+    this.voice.noises?.land(this.pan(x), 0.8, 45);
+    await this.wait(0.72 - FALL);
+    if (job !== this.job) return fish.remove();
+
+    const across = Math.cos(POSE) * MOUTH * unit;
+    const down = Math.sin(POSE) * MOUTH * GROUND * unit;
+    await this.dash(this.inside({ x: x - side * across, y: y - down }));
+    if (job !== this.job) return fish.remove();
+    this.side = side;
+    this.faceYou();
+    this.cat.play("eat");
+    let since = 0;
+    for (const [at, share] of [[0.36, 0.36], [0.76, 0.68], [1.16, 1]]) {
+      await this.wait(at - since);
+      since = at;
+      if (job !== this.job) return fish.remove();
+      fish.bite(share);
+      this.voice.noises?.crunch(this.pan(x));
+    }
+    fish.remove();
+    await this.wait(0.62);
+    if (job !== this.job) return;
+    this.cat.play("purr");
+    await this.wait(1.9);
+  }
+
+  /** Right in the middle, purring at you, with hearts all round. */
+  private async cuddle(job: number) {
+    const { unit, width, floor } = this;
+    await this.dash(this.inside({ x: width / 2, y: Math.max(1.9 * unit, floor * 0.6) }));
+    if (job !== this.job) return;
+    this.cat.heading = -Math.PI / 2;
+    this.cat.play("cuddle");
+    floatHearts(this.effects.props, width, window.innerHeight, 8);
+    this.voice.noises?.chime();
+    await this.wait(8);
+  }
+
+  /** Flat out to a spot anywhere on the page. */
+  private dash(to: Point) {
+    const dx = to.x - this.at.x;
+    const dz = (to.y - this.at.y) / GROUND;
+    if (Math.hypot(dx, dz) < 0.1 * this.unit) return Promise.resolve();
+    if (Math.abs(dx) > 4) this.side = dx > 0 ? 1 : -1;
+    this.cat.heading = -Math.atan2(dz, dx);
+    this.cat.play("run");
+    return new Promise<void>((done) => {
+      this.goal = { ...to, speed: SPRINT * 0.85, done };
+    });
   }
 
   /** Glare at the mess, swat it off piece by piece, then lose patience. */
@@ -840,6 +964,9 @@ smack.animate(SMACK, SMACK_TIME);
     window.removeEventListener("pointermove", this.point);
     window.removeEventListener("pointerdown", this.press);
     window.removeEventListener("pointercancel", this.cancel);
+    window.removeEventListener("pointerup", this.lift);
+    this.stopListening();
+    this.lift();
     window.removeEventListener("contextmenu", this.noMenu);
     window.removeEventListener("click", this.click, true);
     window.removeEventListener("wheel", this.scroll);

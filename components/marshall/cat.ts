@@ -6,6 +6,7 @@ import { NOSE_COLOUR, coatMaterial, eyeMaterial, outlineMaterial, plainMaterial,
 export type Action =
   | "stand" | "walk" | "run" | "sit" | "meow" | "loaf" | "wake" | "crouch" // getting about
   | "pat" | "both" | "haul" | "roll" | "purr" | "fall" // answering the pointer
+  | "eat" | "cuddle" // if you know how to ask
   | "glare" | "swat"; // tidying up
 
 /** Everything that can move, as plain numbers so poses can blend. */
@@ -58,7 +59,7 @@ const BALL: Partial<Pose> = {
 };
 
 /** Moves that end by themselves, and how long they take in seconds. */
-const LENGTH: Partial<Record<Action, number>> = { pat: 0.48, both: 0.58, swat: 0.85, purr: 1.9, fall: 3.2, wake: 1.8, meow: 1.15, crouch: 0.9 };
+const LENGTH: Partial<Record<Action, number>> = { pat: 0.48, both: 0.58, swat: 0.85, purr: 1.9, fall: 3.2, wake: 1.8, meow: 1.15, crouch: 0.9, eat: 1.75, cuddle: 8 };
 /** What he goes back to afterwards, if not standing. */
 const AFTER: Partial<Record<Action, Action>> = { meow: "sit" };
 /** When the paw comes down. */
@@ -78,7 +79,7 @@ const RUN_STRIDE = { shortest: 1, longest: 4.4 };
  * settles, with a little give. Moves with their own timing are followed
  * exactly, easing out of whatever he was doing before at this rate.
  */
-const FOLLOWED: Partial<Record<Action, number>> = { walk: 20, run: 24, haul: 20, pat: 42, both: 42, swat: 22, fall: 13, wake: 10, crouch: 15 };
+const FOLLOWED: Partial<Record<Action, number>> = { walk: 20, run: 24, haul: 20, pat: 42, both: 42, swat: 22, fall: 13, wake: 10, crouch: 15, eat: 12 };
 
 /** How springy each part is in a held pose: speed, and damping (1 = no bounce). */
 function springOf(key: Key, action: Action): [number, number] {
@@ -297,6 +298,7 @@ export class Marshall {
     const side = this.facingRight ? 1 : -1;
     if (action === "loaf") return { name: "asleep", x: side * 0.42, y: 0.84, age: t };
     if (action === "meow") return t < 0.15 || t > 1 ? null : { name: "meow", x: side * 0.16, y: 1.12, age: t - 0.15 };
+    if (action === "cuddle") return t < 0.4 ? null : { name: "happy", x: 0, y: 1.1, age: t - 0.4 };
     if (action === "purr") return { name: "happy", x: side * 0.16, y: 1.08, age: t };
     if (action !== "fall" || t < 0.3 || t > 2.9) return null;
     const lying = t > 1.02 && t < 2.6;
@@ -516,6 +518,17 @@ export class Marshall {
         break;
       case "roll":
         return Object.assign(pose, BALL);
+      case "eat":
+        return this.munch(pose);
+      case "cuddle":
+        // Sitting right in front of you, as happy as can be.
+        Object.assign(pose, SIT);
+        pose.happy = this.actionTime > 0.35 ? 1 : 0;
+        pose.chestY += Math.sin(t * 18) * 0.005;
+        pose.headY += breath + 0.01;
+        pose.roll = Math.sin(t * 2.6) * 0.16;
+        pose.tailSide = SIT.tailSide! + Math.sin(t * 2.6) * 0.12;
+        break;
       case "purr":
         pose.happy = 1;
         pose.roll = Math.sin(t * 9) * 0.16;
@@ -709,6 +722,26 @@ export class Marshall {
     pose.ears = 0.4 * weight;
     pose.tail += 0.35 * wind - 0.55 * weight;
     pose.tailCurl += 0.3 * weight;
+  }
+
+  /** Head down over something tasty. */
+  private munch(pose: Pose): Pose {
+    const t = this.actionTime;
+    const down = ease(t, 0, 0.22) * (1 - ease(t, 1.45, 1.75));
+    const chew = Math.sin(t * 21) * down;
+    pose.chestX += 0.05 * down;
+    pose.chestY -= 0.11 * down;
+    pose.chestPitch = -0.28 * down;
+    pose.hipsY += 0.03 * down;
+    pose.headX = 0.13 * down;
+    pose.headY = -0.13 * down + chew * 0.012;
+    pose.pitch = -0.34 * down + chew * 0.05 + 0.26 * (1 - down);
+    pose.yaw = turn(-Math.PI / 2 - this.face) * (1 - 0.65 * down);
+    pose.mouth = Math.max(0, chew) * 0.7;
+    // Eyes shut with delight.
+    pose.happy = t > 0.45 && t < 1.55 ? 1 : 0;
+    pose.tailSide = Math.sin(t * 6) * 0.24;
+    return pose;
   }
 
   /** Chest down, bottom up and wiggling: about to go. */

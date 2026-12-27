@@ -113,6 +113,18 @@ export class Foley {
     this.tone({ from: about(520), to: about(880), loud: 0.045, seconds: 0.05, pan, type: "triangle" });
   }
 
+  /** A mouthful of something crunchy. */
+  crunch(pan: number) {
+    for (let i = 0; i < 4; i++) {
+      this.puff({ from: about(1900, 0.35), to: 900, loud: about(0.16, 0.3), seconds: 0.028, pan, delay: i * about(0.03, 0.4), sharp: 1.6 });
+    }
+  }
+
+  /** A few soft notes, one after another. */
+  chime() {
+    [0, 2, 4, 6].forEach((note, i) => this.tone({ from: TUNE[note], to: TUNE[note], loud: 0.04, seconds: 0.9, pan: i * 0.16 - 0.24, delay: i * 0.13 }));
+  }
+
   /** Something dragged along the floor, a step at a time. `effort` is 0 to 1. */
   scuff(pan: number, effort: number) {
     if (this.tooSoon("scuff", 0.09)) return;

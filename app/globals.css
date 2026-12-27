@@ -563,6 +563,8 @@ button {
 }
 
 .marshall canvas,
+.fish,
+.heart,
 .mood,
 .smack {
   position: absolute;
@@ -581,6 +583,28 @@ button {
 .mood[data-mood="happy"] .happy,
 .mood[data-mood="dizzy"] .dizzy {
   display: block;
+}
+
+.fish {
+  line-height: 1;
+}
+
+.heart {
+  overflow: visible;
+  fill: #f0607a;
+  stroke: #fffaf1;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+}
+
+/* A finger resting on him shouldn't select the dates, or offer to save the picture. */
+@media (pointer: coarse) {
+  .strip {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
 }
 
 .asleep {

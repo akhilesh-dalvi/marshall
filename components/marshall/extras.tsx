@@ -28,6 +28,8 @@ export function Smack({ ref }: { ref?: Ref<SVGSVGElement> }) {
   );
 }
 
+export const HEART = "M10 17 3.6 10.6a4 4 0 0 1 6.4-4.7 4 4 0 0 1 6.4 4.7Z";
+
 /** Signs over his head. `data-mood` picks which: asleep, meow, happy or dizzy. */
 export function Mood({ ref }: { ref?: Ref<HTMLDivElement> }) {
   return (
@@ -38,7 +40,7 @@ export function Mood({ ref }: { ref?: Ref<HTMLDivElement> }) {
       <b className="meow">Meow!</b>
       {[0, 1, 2].map((i) => (
         <svg key={i} className="happy" viewBox="0 0 20 20">
-          <path d="M10 17 3.6 10.6a4 4 0 0 1 6.4-4.7 4 4 0 0 1 6.4 4.7Z" />
+          <path d={HEART} />
         </svg>
       ))}
       {[0, 1, 2, 3].map((i) => (

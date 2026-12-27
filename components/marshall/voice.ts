@@ -35,13 +35,13 @@ export class Voice {
 
   /** Called whenever he starts doing something else. */
   react(action: Action) {
-    if (action !== "purr" && action !== "loaf") this.hush();
+    if (action !== "purr" && action !== "loaf" && action !== "cuddle") this.hush();
     if (action === "meow") this.say("meow", 0.75, 0.04);
     else if (action === "glare") this.grumble();
     else if (action === "crouch") this.say("chirp", 0.5, 0.1);
     else if (action === "wake") this.say("chirp", 0.45, 0.25);
     else if (action === "fall") this.say("chirp", 0.6, 1);
-    else if (action === "purr") this.purr(0.9);
+    else if (action === "purr" || action === "cuddle") this.purr(0.9);
     // Falling asleep he purrs very softly, for a few breaths and not all night.
     else if (action === "loaf") this.purr(0.3);
   }

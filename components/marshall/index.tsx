@@ -24,6 +24,7 @@ export function MarshallLayer({ today, shower, page = 0, flipped = false, above 
   const emojis = useRef<HTMLDivElement>(null);
   const mood = useRef<HTMLDivElement>(null);
   const smack = useRef<SVGSVGElement>(null);
+  const props = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<Stage | null>(null);
 
   useEffect(() => {
@@ -39,8 +40,12 @@ export function MarshallLayer({ today, shower, page = 0, flipped = false, above 
     const arrive = async () => {
       // Three.js and Matter.js are only fetched once the calendar has loaded.
       const { Stage } = await import("./stage");
-      if (gone || !canvas.current || !emojis.current || !mood.current || !smack.current) return;
-      const next = await Stage.create(canvas.current, emojis.current, { mood: mood.current, smack: smack.current });
+      if (gone || !canvas.current || !emojis.current || !mood.current || !smack.current || !props.current) return;
+      const next = await Stage.create(canvas.current, emojis.current, {
+        mood: mood.current,
+        smack: smack.current,
+        props: props.current,
+      });
       if (gone) return next.dispose();
       live = next;
       fit();
@@ -91,6 +96,7 @@ export function MarshallLayer({ today, shower, page = 0, flipped = false, above 
     <>
       <div ref={emojis} className="emojis" aria-hidden="true" />
       <div ref={layer} className="marshall" aria-hidden="true">
+        <div ref={props} />
         <canvas ref={canvas} />
         <Mood ref={mood} />
         <Smack ref={smack} />
