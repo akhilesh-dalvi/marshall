@@ -48,8 +48,12 @@ export const CLIPS: Clip[] = [
   { name: "Swat", when: "Tidying up, after the glare.", seconds: 1.05, frames: 24, from: "stand", steps: once("swat") },
 ];
 
+/** Something to hear at a frame: he starts a move, his paw lands, or he takes a stride. */
+export type Heard = { what: "action" | "hit" | "stride"; action: Action };
+export type Frame = Snapshot & { heard: Heard[] };
+
 /** Plays a clip through without drawing it, keeping him as he was sixty times a second. */
-export function film(cat: Marshall, clip: Clip, heading: number): Snapshot[] {
+export function film(cat: Marshall, clip: Clip, heading: number): Frame[] {
   const count = Math.round(clip.seconds * 60);
   const dt = clip.seconds / count;
   const steps = [...clip.steps];
@@ -61,16 +65,29 @@ export function film(cat: Marshall, clip: Clip, heading: number): Snapshot[] {
   cat.play(clip.from ?? steps.shift()!.action!);
   for (let i = 0; i < lead; i++) cat.advance(dt, clip.speed);
 
-  return Array.from({ length: count }, (_, i) => {
+  let heard: Heard[] = [];
+  let doing: Action | null = null;
+  cat.onHit = () => heard.push({ what: "hit", action: cat.current });
+  cat.onStride = () => heard.push({ what: "stride", action: cat.current });
+  const frames = Array.from({ length: count }, (_, i) => {
     while (steps.length && steps[0].at <= i * dt + 0.0001) {
       const { action, paw, touch } = steps.shift()!;
       if (touch) cat.touch = touch;
       if (action) cat.play(action, paw);
     }
-    const now = cat.snapshot();
+    if (cat.current !== doing) {
+      doing = cat.current;
+      heard.push({ what: "action", action: doing });
+    }
+    const now = { ...cat.snapshot(), heard };
+    heard = [];
     cat.advance(dt, clip.speed);
     return now;
   });
+  // What happens on the way round belongs to the first frame.
+  frames[0].heard.push(...heard);
+  cat.onHit = cat.onStride = null;
+  return frames;
 }
 
 /** Where a clip's numbered frame is among the snapshots. */

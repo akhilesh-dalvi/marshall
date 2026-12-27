@@ -35,5 +35,5 @@ he purrs; scroll and he rolls. Drag an emoji and he pulls it along, or click one
 fetches it. He tidies them all up once you leave them alone. He is built in code in `components/marshall/`: `body.ts` is his
 shape, `looks.ts` his coat and face, `cat.ts` his movements, `emojis.ts` the falling emojis,
 `press.ts` is what a date
-does when he taps it, `voice.ts` plays the recordings of him in `public/sounds/`, `zoomies.ts` steers him when he tears about, `gestures.ts` spots shakes and rubs, and `stage.ts` is how he behaves on the page. He stays away for people who have asked their
+does when he taps it, `foley.ts` makes the pats, pops and patter, `voice.ts` plays the recordings of him in `public/sounds/`, `zoomies.ts` steers him when he tears about, `gestures.ts` spots shakes and rubs, and `stage.ts` is how he behaves on the page. He stays away for people who have asked their
 device for reduced motion, and he never prints.

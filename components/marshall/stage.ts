@@ -133,6 +133,7 @@ export class Stage {
     this.emojis.onGrab = () => {
       // You want to play, so tidying can wait.
       if (this.cleaning) this.stopCleaning();
+      if (this.pointer) this.voice.noises?.pluck(this.pan(this.pointer.x));
       putDown = this.emojis.carried?.piece ?? null;
       this.letGo();
     };
@@ -140,12 +141,28 @@ export class Stage {
       // Clicking the one he was dragging takes it off him.
       if (piece !== putDown) this.fetching = piece;
     };
+    this.emojis.onNoise = ({ what, x, force, size }) => {
+      const { noises } = this.voice;
+      if (what === "land") noises?.land(this.pan(x), force, size);
+      else if (what === "knock") noises?.knock(this.pan(x));
+      else if (what === "gone") noises?.gone(this.pan(x));
+      else noises?.swish(this.pan(x), force);
+    };
+    this.cat.onStride = () => {
+      if (this.cat.current === "haul") this.voice.noises?.scuff(this.pan(this.at.x), Math.min(1, this.speed / this.unit / 7));
+      else if (this.cat.current === "roll") this.voice.noises?.tumble(this.pan(this.at.x));
+      // His feet, only when he is really going for it. All day long would be too much.
+      else if (this.wild || this.sweeping) this.voice.noises?.patter(this.pan(this.at.x));
+    };
     this.cat.onHit = () => {
       if (this.cat.current === "swat") {
+        this.voice.noises?.swish(this.pan(this.at.x));
         this.emojis.hit(this.at.x + this.side * REACH * this.unit, this.at.y - 0.12 * this.unit, this.unit * 0.42, this.side, 21);
       } else if (this.pointer) {
         this.smack(this.pointer);
-        if (!this.above) press(this.pointer.x, this.pointer.y, this.side);
+        const pan = this.pan(this.pointer.x);
+        this.voice.noises?.pat(pan, this.cat.current === "both");
+        if (!this.above && press(this.pointer.x, this.pointer.y, this.side)) this.voice.noises?.boing(pan);
         this.lastPat = performance.now();
         this.spill();
         this.release();
@@ -171,6 +188,11 @@ export class Stage {
     this.at = { x: across * width, y: down * floor };
     this.cat.resize(this.unit);
     this.emojis.resize(width, floor);
+  }
+
+  /** The calendar has turned a page, or the picture has flipped over. */
+  turned(way: 1 | -1, light: boolean) {
+    this.voice.noises?.page(way, light);
   }
 
   setAbove(above: boolean) {
@@ -241,6 +263,7 @@ export class Stage {
       this.letGo();
       this.cat.heading = this.side > 0 ? -0.35 : -(Math.PI - 0.35);
       this.cat.play("fall");
+      this.voice.noises?.thud(this.pan(this.at.x), 1.12);
       this.rest = 5;
     } else if (!this.emojis.isHeld && !this.emojis.carried) {
       this.cat.play("purr");
@@ -468,6 +491,11 @@ export class Stage {
 smack.animate(SMACK, SMACK_TIME);
   }
 
+  /** Where something is heard, from -1 on the left to 1 on the right. */
+  private pan(x: number) {
+    return (x / this.width) * 2 - 1;
+  }
+
   /** Where he should stand for a paw to be on this point. */
   private beside(point: Point): Point {
     const { unit, side } = this;
@@ -591,6 +619,7 @@ smack.animate(SMACK, SMACK_TIME);
       // Got it. Now it goes wherever he goes.
       this.fetching = null;
       this.emojis.carried = { piece, x: target.x, y: target.y };
+      this.voice.noises?.pluck(this.pan(target.x));
       this.emojis.untouched = 0;
       this.still = 0;
       return;

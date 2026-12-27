@@ -3,16 +3,18 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { GROUND, REACH, VIEW, onScreen, type Marshall, type Snapshot } from "@/components/marshall/cat";
-import type { Clip } from "@/components/marshall/clips";
+import { GROUND, REACH, VIEW, onScreen, type Marshall } from "@/components/marshall/cat";
+import type { Clip, Frame as Still, Heard } from "@/components/marshall/clips";
 import { Mood, SMACK, SMACK_TIME, Smack } from "@/components/marshall/extras";
+import { Voice } from "@/components/marshall/voice";
+import { SoundButton } from "@/components/sound-button";
 import styles from "./moves.module.css";
 
 /** One Marshall, his canvas, and everything he has been filmed doing. */
 type Camera = {
   cat: Marshall;
   canvas: HTMLCanvasElement;
-  film: (clip: Clip, heading: number) => Snapshot[];
+  film: (clip: Clip, heading: number) => Still[];
 };
 type Kit = { clips: Clip[]; viewer: Camera; rows: Camera; frameAt: (clip: Clip, frame: number) => number };
 
@@ -35,7 +37,7 @@ async function setUp(canvas: HTMLCanvasElement): Promise<Kit> {
   ]);
   const camera = async (on: HTMLCanvasElement): Promise<Camera> => {
     const cat = await Marshall.create(on);
-    const films = new Map<string, Snapshot[]>();
+    const films = new Map<string, Still[]>();
     return {
       cat,
       canvas: on,
@@ -89,6 +91,25 @@ function dress(box: HTMLElement, cat: Marshall, unit: number) {
   else if (prop) prop.style.transform = `translate(${paw.x}px, ${0.02 * unit}px) scale(${size}) translateX(-50%)`;
 }
 
+/** His voice says no more than this often here, or a short clip going round would nag. */
+const VOICE_GAP = 2500;
+
+/** What the calendar would play at this moment. */
+function sound(voice: Voice, { what, action }: Heard, speed: number, spoke: { at: number }) {
+  const { noises } = voice;
+  if (what === "stride") {
+    if (action === "haul") return noises?.scuff(0, 0.3);
+    return action === "roll" ? noises?.tumble(0) : noises?.patter(0);
+  }
+  if (what === "hit") return action === "swat" ? noises?.swish(0) : noises?.pat(0, action === "both");
+  if (action === "fall") noises?.thud(0, 1.12 / speed);
+  if (["meow", "wake", "fall", "crouch", "glare"].includes(action)) {
+    if (performance.now() - spoke.at < VOICE_GAP) return;
+    spoke.at = performance.now();
+  }
+  voice.react(action);
+}
+
 function Prop({ of: clip }: { of: Clip }) {
   if (clip.prop === "emoji") return <span data-prop="emoji" className={styles.emoji}>👹</span>;
   if (clip.prop === "button") return <span data-prop="button" className={styles.button}>Year</span>;
@@ -103,6 +124,8 @@ export function Moves() {
   const spot = useRef<HTMLDivElement>(null);
   /** Seconds into the clip. */
   const time = useRef(0);
+  const voice = useRef<Voice | null>(null);
+  const spoke = useRef({ at: -VOICE_GAP });
   const [kit, setKit] = useState<Kit | null>(null);
   const [failed, setFailed] = useState(false);
   const [unit, setUnit] = useState(0);
@@ -136,6 +159,12 @@ export function Moves() {
     };
   }, []);
 
+  useEffect(() => {
+    const his = new Voice();
+    voice.current = his;
+    return () => his.dispose();
+  }, []);
+
   // As big as fits.
   useEffect(() => {
     if (!kit || !stand.current) return;
@@ -163,20 +192,32 @@ export function Moves() {
       return;
     }
     let last = performance.now();
+    let shown = Math.floor(time.current * 60) - 1;
     let id = requestAnimationFrame(function tick(now) {
       time.current = (time.current + (speed * Math.min(100, Math.max(0, now - last))) / 1000) % clip.seconds;
       last = now;
-      draw(Math.floor(time.current * 60));
+      const index = Math.min(taken.length - 1, Math.floor(time.current * 60));
+      draw(index);
+      // Every frame since the last one drawn, round the end if need be.
+      while (shown !== index) {
+        shown = (shown + 1) % taken.length;
+        for (const heard of taken[shown].heard) if (voice.current) sound(voice.current, heard, speed, spoke.current);
+      }
       setFrame(Math.floor((time.current / clip.seconds) * clip.frames));
       id = requestAnimationFrame(tick);
     });
-    return () => cancelAnimationFrame(id);
+    return () => {
+      cancelAnimationFrame(id);
+      // Stops a purr. Nothing else goes on for long.
+      voice.current?.react("stand");
+    };
     // While playing, `frame` only follows along.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kit, clip, unit, heading, playing, speed, bones, playing ? null : frame]);
 
   function choose(index: number) {
     time.current = 0;
+    spoke.current.at = -VOICE_GAP;
     setChosen(index);
     setFrame(0);
   }
@@ -193,7 +234,10 @@ export function Moves() {
     <main ref={page} className={styles.page}>
       <header className={styles.top}>
         <h1>Marshall’s catwalk</h1>
-        <Link href="/">Calendar</Link>
+        <div>
+          <SoundButton />
+          <Link href="/">Calendar</Link>
+        </div>
       </header>
 
       <section className={styles.studio} aria-label="Viewer">

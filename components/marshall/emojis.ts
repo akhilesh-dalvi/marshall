@@ -1,6 +1,9 @@
 import Matter from "matter-js";
 
-const { Bodies, Body, Composite, Engine } = Matter;
+const { Bodies, Body, Composite, Engine, Events } = Matter;
+
+/** Something to hear: what happened, where across the page, and how hard. */
+export type Noise = { what: "land" | "knock" | "gone" | "throw"; x: number; force: number; size: number };
 
 const MAX = 40;
 const WALL = 200;
@@ -18,6 +21,7 @@ export class Emojis {
   pieces: Piece[] = [];
   /** Called when one is picked up, and when one is only clicked. */
   onGrab: (() => void) | null = null;
+  onNoise: ((noise: Noise) => void) | null = null;
   onTap: ((piece: Piece) => void) | null = null;
   /** The one Marshall is dragging, and where his paws are. */
   carried: { piece: Piece; x: number; y: number } | null = null;
@@ -36,6 +40,16 @@ export class Emojis {
 
   constructor(private layer: HTMLElement) {
     layer.addEventListener("pointerdown", this.grab);
+    Events.on(this.engine, "collisionStart", ({ pairs }) => {
+      for (const { bodyA, bodyB, collision } of pairs) {
+        const { x, y } = collision.normal;
+        const force = Math.abs((bodyA.velocity.x - bodyB.velocity.x) * x + (bodyA.velocity.y - bodyB.velocity.y) * y);
+        // Settling and rolling about are silent.
+        if (force < 1.6) continue;
+        const body = bodyA.isStatic ? bodyB : bodyA;
+        this.onNoise?.({ what: "land", x: body.position.x, force: Math.min(1, force / 14), size: (body.circleRadius ?? 20) / 0.46 });
+      }
+    });
     window.addEventListener("pointermove", this.move);
     window.addEventListener("pointerup", this.release);
     window.addEventListener("pointercancel", this.release);
@@ -119,6 +133,7 @@ export class Emojis {
       wake(body);
       Body.setVelocity(body, { x: direction * power * (0.8 + Math.random() * 0.5), y: -power * (0.3 + Math.random() * 0.4) });
       Body.setAngularVelocity(body, direction * (0.15 + Math.random() * 0.3));
+      this.onNoise?.({ what: "knock", x: body.position.x, force: 1, size: piece.size });
     }
   }
 
@@ -141,6 +156,7 @@ export class Emojis {
       const lift = above < 6 ? 1.5 + Math.random() * 4.5 : 0;
       Body.setVelocity(body, { x: direction * wanted, y: Math.min(body.velocity.y, 0) - lift });
       Body.setAngularVelocity(body, (direction * wanted) / (size * 0.46));
+      this.onNoise?.({ what: "knock", x: body.position.x, force: 1, size });
     }
   }
 
@@ -164,6 +180,7 @@ export class Emojis {
     }
     for (const piece of [...this.pieces]) {
       if (this.isOut(piece) || piece.body.position.y > this.floor + 400) {
+        this.onNoise?.({ what: "gone", x: piece.body.position.x, force: 1, size: piece.size });
         this.remove(piece);
         continue;
       }
@@ -197,6 +214,9 @@ export class Emojis {
     delete piece.element.dataset.held;
     const tapped = Math.hypot(event.clientX - startX, event.clientY - startY) < 8 && event.timeStamp - at < 300;
     if (tapped) this.onTap?.(piece);
+    const { x, y } = piece.body.velocity;
+    const speed = Math.hypot(x, y);
+    if (!tapped && speed > 7) this.onNoise?.({ what: "throw", x: piece.body.position.x, force: Math.min(1, speed / 30), size: piece.size });
   };
 
   get isHeld() {
@@ -210,6 +230,7 @@ export class Emojis {
     window.removeEventListener("pointercancel", this.release);
     for (const { element } of this.pieces) element.remove();
     this.pieces = [];
+    Events.off(this.engine, "collisionStart");
     Engine.clear(this.engine);
   }
 }

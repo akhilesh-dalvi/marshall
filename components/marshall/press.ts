@@ -37,9 +37,10 @@ function dateAt(x: number, y: number) {
   return null;
 }
 
-/** Makes the number there bounce, if there is one, and its emoji jump. */
+/** Makes the number there bounce, if there is one, and its emoji jump. Returns whether it did. */
 export function press(x: number, y: number, side: 1 | -1) {
   const date = dateAt(x, y);
   date?.firstElementChild?.animate(bounce(side), { duration: 1100 });
   date?.querySelector(".emoji")?.animate(JUMP, { duration: 950, delay: 130 });
+  return !!date;
 }

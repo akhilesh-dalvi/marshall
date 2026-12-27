@@ -788,13 +788,16 @@ button {
   min-width: 104px;
 }
 
-.toolbar .sound {
+.sound {
   position: relative;
+}
+
+.toolbar .sound {
   padding: 0;
 }
 
 /* The browser won't let him be heard until you click something. */
-.toolbar .sound[data-blocked]::after {
+.sound[data-blocked]::after {
   content: "";
   position: absolute;
   right: 7px;

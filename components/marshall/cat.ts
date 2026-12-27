@@ -148,6 +148,8 @@ export class Marshall {
   rolling = 0;
   /** Called when a swat lands. */
   onHit: (() => void) | null = null;
+  /** Called each time a pair of paws comes down in a run, or he bumps round in a roll. */
+  onStride: (() => void) | null = null;
 
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -379,10 +381,16 @@ export class Marshall {
     if (this.actionTime >= (LENGTH[this.action] ?? Infinity)) this.play(AFTER[this.action] ?? "stand");
     if (this.action === "walk" || this.action === "run" || this.action === "haul") {
       this.pace = speed;
+      const before = Math.floor(this.phase * 2);
       this.phase += Math.min(speed / this.stride, 3.2) * dt;
+      if (this.action !== "walk" && Math.floor(this.phase * 2) !== before) this.onStride?.();
     }
     // Rolling, he always finishes the turn he is on.
-    if (this.action === "roll") this.spin += this.rolling * dt * Math.PI * 2;
+    if (this.action === "roll") {
+      const before = Math.floor(this.spin / Math.PI);
+      this.spin += this.rolling * dt * Math.PI * 2;
+      if (Math.floor(this.spin / Math.PI) !== before) this.onStride?.();
+    }
     else this.spin += (Math.round(this.spin / (Math.PI * 2)) * Math.PI * 2 - this.spin) * (1 - Math.exp(-14 * dt));
 
     // Turning, he builds up to it and slows down again.

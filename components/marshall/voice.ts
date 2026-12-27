@@ -1,6 +1,7 @@
 import { isMuted, onMuteChange, setBlocked } from "@/lib/sound";
 
 import type { Action } from "./cat";
+import { Foley } from "./foley";
 
 /** Recordings of the real Marshall, in public/sounds. */
 const FILES = ["meow-1", "meow-2", "meow-3", "chirp-1", "chirp-2", "purr"] as const;
@@ -12,12 +13,14 @@ const GESTURES = ["pointerdown", "pointerup", "click", "keydown"] as const;
 export class Voice {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
+  private foley: Foley | null = null;
   private sounds = new Map<File, AudioBuffer>();
   private purring: { source: AudioBufferSourceNode; volume: GainNode } | null = null;
   private turn = { meow: 0, chirp: 0 };
   /** Something to say as soon as the recordings are in: your first click fetches them. */
   private later: { kind: "meow" | "chirp"; volume: number; by: number } | null = null;
   private wantsPurr = false;
+  private purringAt = 0;
   private loading = false;
   private stopListening: () => void;
 
@@ -34,12 +37,18 @@ export class Voice {
   react(action: Action) {
     if (action !== "purr" && action !== "loaf") this.hush();
     if (action === "meow") this.say("meow", 0.75, 0.04);
+    else if (action === "glare") this.grumble();
     else if (action === "crouch") this.say("chirp", 0.5, 0.1);
     else if (action === "wake") this.say("chirp", 0.45, 0.25);
     else if (action === "fall") this.say("chirp", 0.6, 1);
     else if (action === "purr") this.purr(0.9);
     // Falling asleep he purrs very softly, for a few breaths and not all night.
     else if (action === "loaf") this.purr(0.3);
+  }
+
+  /** The noises he makes doing things, or nothing if he can't be heard. */
+  get noises() {
+    return this.context?.state === "running" && !isMuted() ? this.foley : null;
   }
 
   /** The next of his meows or chirps, so it's rarely the same one twice in a row. */
@@ -54,11 +63,35 @@ export class Voice {
     this.whenAwake(() => this.play(choice[this.turn[kind]++ % choice.length], volume, delay));
   }
 
+  /** One of his chirps, slowed right down until it's a grumble. */
+  private grumble() {
+    const file = `chirp-${(this.turn.chirp++ % 2) + 1}` as File;
+    if (isMuted() || !this.sounds.has(file)) return;
+    this.whenAwake(() => {
+      const { context } = this;
+      const playing = this.play(file, 0.4, 0.12, 0.47 + Math.random() * 0.06);
+      if (!playing || !context) return;
+      // The rattle in his throat.
+      const rattle = new OscillatorNode(context, { frequency: 23 });
+      rattle.connect(new GainNode(context, { gain: 0.2 })).connect(playing.volume.gain);
+      rattle.start();
+      rattle.stop(context.currentTime + 2);
+    });
+  }
+
   private purr(volume: number) {
+    // Already at it.
+    if (this.purring && this.purringAt === volume) return;
     this.hush();
     this.wantsPurr = true;
+    this.purringAt = volume;
     this.whenAwake(() => {
-      if (this.wantsPurr) this.purring = this.play("purr", volume, 0);
+      if (!this.wantsPurr) return;
+      const purring = this.play("purr", volume, 0);
+      this.purring = purring;
+      purring?.source.addEventListener("ended", () => {
+        if (this.purring === purring) this.purring = null;
+      });
     });
   }
 
@@ -88,11 +121,11 @@ export class Voice {
     );
   }
 
-  private play(file: File, loudness: number, delay: number) {
+  private play(file: File, loudness: number, delay: number, rate = 1) {
     const { context, master } = this;
     const buffer = this.sounds.get(file);
     if (!context || !master || !buffer || isMuted()) return null;
-    const source = new AudioBufferSourceNode(context, { buffer });
+    const source = new AudioBufferSourceNode(context, { buffer, playbackRate: rate });
     const volume = new GainNode(context, { gain: loudness });
     source.connect(volume).connect(master);
     source.start(context.currentTime + delay);
@@ -110,6 +143,7 @@ export class Voice {
       this.context = context;
       this.master = new GainNode(context);
       this.master.connect(context.destination);
+      this.foley = new Foley(context, this.master);
       context.onstatechange = this.awake;
     }
     if (this.context.state !== "running" && !document.hidden) this.context.resume().catch(() => {});

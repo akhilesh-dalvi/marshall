@@ -44,6 +44,18 @@
   letter-spacing: -0.03em;
 }
 
+.top > div {
+  display: flex;
+  gap: 6px;
+}
+
+.top button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+}
+
 .top a {
   display: grid;
   place-items: center;

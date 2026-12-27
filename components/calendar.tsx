@@ -5,8 +5,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { MarshallLayer, type Shower } from "@/components/marshall";
 import { Sheet, pageColours } from "@/components/sheet";
+import { SoundButton } from "@/components/sound-button";
 import { PAGES, YEAR, weeksOf } from "@/lib/pages";
-import { setMuted, useSound } from "@/lib/sound";
 
 type Orientation = "landscape" | "portrait";
 
@@ -105,8 +105,6 @@ export function Calendar() {
   const date = month > 0 ? todayIn(month) : null;
   const event = date === null ? undefined : PAGES[month].days?.[date];
   const [view, setView] = useView();
-  const sound = useSound();
-  const soundLabel = { on: "Mute Marshall", muted: "Unmute Marshall", blocked: "Let Marshall make a sound" }[sound];
   const otherView = view === "landscape" ? "portrait" : "landscape";
 
   function goTo(page: number, behavior: ScrollBehavior = "auto") {
@@ -213,7 +211,7 @@ export function Calendar() {
         ))}
       </div>
 
-      <MarshallLayer today={event?.emoji} shower={shower} above={yearOpen} />
+      <MarshallLayer today={event?.emoji} shower={shower} page={active} flipped={original !== null} above={yearOpen} />
 
       <nav className="toolbar" aria-label="Calendar">
         <button className="arrow" onClick={() => goTo(active - 1)} disabled={active === 0} aria-label="Previous page">
@@ -246,15 +244,7 @@ export function Calendar() {
         >
           Print
         </button>
-        <button
-          className="sound"
-          data-blocked={sound === "blocked" || undefined}
-          onClick={() => setMuted(sound === "on")}
-          aria-label={soundLabel}
-          title={soundLabel}
-        >
-          <Speaker muted={sound !== "on"} />
-        </button>
+        <SoundButton />
       </nav>
 
       <dialog ref={yearDialog} className="year" aria-label={`All of ${YEAR}`} onClose={() => setYearOpen(false)}>
@@ -355,15 +345,6 @@ function Choice<T extends string>({ label, value, choices, onChange }: {
         ))}
       </div>
     </fieldset>
-  );
-}
-
-function Speaker({ muted }: { muted: boolean }) {
-  return (
-    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2.5 7.7v4.6h2.7L9 15.7V4.3L5.2 7.7Z" fill="currentColor" />
-      <path d={muted ? "m12.5 7.8 4.6 4.6m0-4.6-4.6 4.6" : "M12 7.6a3.5 3.5 0 0 1 0 4.8M14.4 5.2a6.9 6.9 0 0 1 0 9.6"} />
-    </svg>
   );
 }
 
