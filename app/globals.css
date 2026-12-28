@@ -154,6 +154,14 @@ button {
   object-fit: cover;
 }
 
+/* A browser fetches lazy pictures several pages ahead. Without a box they wait
+   until you are a swipe away. */
+@media screen {
+  .page:not([data-active], [data-near]) .picture > img {
+    display: none;
+  }
+}
+
 /* Clicking the picture fades in the original it was drawn from. */
 .original {
   position: absolute;

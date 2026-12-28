@@ -20,7 +20,10 @@ type SheetProps = {
   white?: boolean;
   /** Use the full-resolution file, for printing. */
   full?: boolean;
-  eager?: boolean;
+  /** Fetch the picture now, rather than when it comes into view. */
+  ready?: boolean;
+  /** Not on screen yet, so whatever is goes first. */
+  waiting?: boolean;
   sizes: string;
   /** Lets the picture be clicked to swap the drawing and its original. */
   original?: { shown: boolean; toggle: () => void };
@@ -32,7 +35,7 @@ type SheetProps = {
  * One calendar page. It fills its parent and lays itself out from its own
  * size, so the screen, the print preview and the paper all share it.
  */
-export function Sheet({ page, today, white, full, eager, sizes, original, onEvent }: SheetProps) {
+export function Sheet({ page, today, white, full, ready, waiting, sizes, original, onEvent }: SheetProps) {
   const { name, art, photo, days } = PAGES[page];
   const cover = page === 0;
 
@@ -52,7 +55,8 @@ export function Sheet({ page, today, white, full, eager, sizes, original, onEven
               sizes={sizes}
               quality={90}
               placeholder="blur"
-              loading={eager ? "eager" : "lazy"}
+              loading={ready ? "eager" : "lazy"}
+              fetchPriority={waiting ? "low" : "auto"}
               style={{ objectPosition: art.focus }}
             />
           )}

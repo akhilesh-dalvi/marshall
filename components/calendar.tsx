@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import { MarshallLayer, type Shower } from "@/components/marshall";
 import { Sheet, pageColours } from "@/components/sheet";
@@ -19,6 +19,8 @@ type PrintOptions = {
 const LAYOUTS: Record<Orientation, string> = { landscape: "Horizontal", portrait: "Vertical" };
 
 const LAST = PAGES.length - 1;
+/** Milliseconds the strip may take to slide to another page. */
+const SLIDE = 700;
 
 const slug = (page: number) => PAGES[page].name.toLowerCase();
 
@@ -88,10 +90,15 @@ export function Calendar() {
   const yearDialog = useRef<HTMLDialogElement>(null);
   const printDialog = useRef<HTMLDialogElement>(null);
   const [active, setActive] = useState(0);
+  /** Where the last turn is heading, as the strip takes a moment to slide there. */
+  const heading = useRef({ page: 0, at: -Infinity });
   const [yearOpen, setYearOpen] = useState(false);
   /** The page whose original photo is showing. */
   const [original, setOriginal] = useState<number | null>(null);
-  const [loadAll, setLoadAll] = useState(false);
+  /** The opening page is all there, so its neighbours can come too. */
+  const [settled, setSettled] = useState(false);
+  /** Pages you have been to, which keep their pictures. */
+  const [visited, setVisited] = useState<number[]>([]);
   const [printing, setPrinting] = useState(false);
   const [options, setOptions] = useState<PrintOptions>({
     orientation: "landscape",
@@ -110,7 +117,14 @@ export function Calendar() {
   function goTo(page: number, behavior: ScrollBehavior = "auto") {
     const el = strip.current;
     if (!el || page < 0 || page > LAST) return;
+    heading.current = { page, at: performance.now() };
     el.scrollTo({ left: page * el.clientWidth, behavior });
+  }
+
+  /** On or back a page. Turning again before the last one is there adds up. */
+  function turn(by: 1 | -1) {
+    const { page, at } = heading.current;
+    goTo((performance.now() - at < SLIDE ? page : active) + by);
   }
 
   function onScroll() {
@@ -118,16 +132,17 @@ export function Calendar() {
     if (!el || printing) return;
     const page = Math.round(el.scrollLeft / el.clientWidth);
     if (page === active) return;
+    if (settled && !visited.includes(active)) setVisited([...visited, active]);
     setActive(page);
     setOriginal(null);
     history.replaceState(null, "", `#${slug(page)}`);
   }
 
   // The inline script in page.tsx has already scrolled to the opening page.
-  // Pick that up, then fetch the other pictures once the first one is in.
+  // Pick that up, then fetch the pictures on either side once the first one is in.
   useEffect(() => {
     strip.current?.dispatchEvent(new Event("scroll"));
-    const ready = () => setLoadAll(true);
+    const ready = () => setSettled(true);
     if (document.readyState === "complete") {
       const id = setTimeout(ready);
       return () => clearTimeout(id);
@@ -136,22 +151,19 @@ export function Calendar() {
     return () => window.removeEventListener("load", ready);
   }, []);
 
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (document.querySelector("dialog[open]")) return;
+    const step = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : null;
+    if (!step) return;
+    event.preventDefault();
+    turn(step);
+  });
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (document.querySelector("dialog[open]")) return;
-      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-      if (!step) return;
-      event.preventDefault();
-      const el = strip.current;
-      const page = active + step;
-      if (el && page >= 0 && page <= LAST) {
-        el.scrollTo({ left: page * el.clientWidth, behavior: "auto" });
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [active]);
+    const listener = (event: KeyboardEvent) => onKey(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   // Once the full-size pictures are on the page, wait for them, then print.
   useEffect(() => {
@@ -169,6 +181,8 @@ export function Calendar() {
     };
   }, [printing]);
 
+  /** The page you are on, and the ones a swipe away. */
+  const isNear = (page: number) => settled && Math.abs(page - active) <= 1;
   const white = options.paper === "white";
 
   return (
@@ -191,18 +205,22 @@ export function Calendar() {
             className="page"
             style={pageColours(i)}
             aria-label={page.name}
+            // The script in page.tsx has moved this to the opening page by now.
+            suppressHydrationWarning
             data-active={i === active || undefined}
+            data-near={isNear(i) || visited.includes(i) || undefined}
           >
             <Sheet
               page={i}
               today={todayIn(i)}
               white={printing && white}
               full={printing}
-              eager={loadAll}
+              ready={isNear(i)}
+              waiting={isNear(i) && i !== active}
               onEvent={(emoji, at) => setShower({ emoji, at, id: shower.id + 1 })}
               sizes="(orientation: portrait) 100vw, 60vw"
               original={
-                loadAll && !printing && i === active
+                settled && !printing && i === active
                   ? { shown: original === i, toggle: () => setOriginal(original === i ? null : i) }
                   : undefined
               }
@@ -214,10 +232,10 @@ export function Calendar() {
       <MarshallLayer today={event?.emoji} shower={shower} page={active} flipped={original !== null} above={yearOpen} />
 
       <nav className="toolbar" aria-label="Calendar">
-        <button className="arrow" onClick={() => goTo(active - 1)} disabled={active === 0} aria-label="Previous page">
+        <button className="arrow" onClick={() => turn(-1)} disabled={active === 0} aria-label="Previous page">
           <Arrow />
         </button>
-        <button className="arrow next" onClick={() => goTo(active + 1)} disabled={active === LAST} aria-label="Next page">
+        <button className="arrow next" onClick={() => turn(1)} disabled={active === LAST} aria-label="Next page">
           <Arrow />
         </button>
         <button
