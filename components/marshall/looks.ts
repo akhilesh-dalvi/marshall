@@ -203,6 +203,31 @@ export function plainMaterial(hex: string) {
   });
 }
 
+/** A little gold crown, standing on y = 0, with the same pale edge as the rest of him. */
+export function crownMesh() {
+  const crown = new THREE.Group();
+  const gold = plainMaterial("#FFC02E");
+  const edge = outlineMaterial();
+  const add = (shape: THREE.BufferGeometry, x: number, y: number, z: number) => {
+    for (const material of [edge, gold]) {
+      const mesh = new THREE.Mesh(shape, material);
+      mesh.position.set(x, y, z);
+      if (material === edge) mesh.renderOrder = -1;
+      crown.add(mesh);
+    }
+  };
+  add(new THREE.CylinderGeometry(0.1, 0.088, 0.06, 24), 0, 0.03, 0);
+  const point = new THREE.ConeGeometry(0.036, 0.085, 10);
+  const ball = new THREE.SphereGeometry(0.017, 10, 8);
+  for (let i = 0; i < 5; i++) {
+    const angle = (i / 5) * Math.PI * 2;
+    const [x, z] = [Math.cos(angle) * 0.076, Math.sin(angle) * 0.076];
+    add(point, x, 0.092, z);
+    add(ball, x * 1.05, 0.138, z * 1.05);
+  }
+  return crown;
+}
+
 /** A soft shadow for him to stand on. */
 export function shadowMaterial() {
   return new THREE.ShaderMaterial({

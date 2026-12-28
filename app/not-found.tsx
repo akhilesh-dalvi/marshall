@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import litterBox from "@/art/litter-box.webp";
+import { FindsButton } from "@/components/finds-button";
 import { MarshallLayer } from "@/components/marshall";
 import styles from "./not-found.module.css";
 
@@ -34,7 +35,8 @@ export default function NotFound() {
           <Link href="/">Back to the calendar</Link>
         </div>
       </div>
-      <MarshallLayer shower={NOTHING} clue="treat" />
+      <FindsButton />
+      <MarshallLayer shower={NOTHING} clue="treat" find="lost" />
     </main>
   );
 }

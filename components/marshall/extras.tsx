@@ -1,5 +1,7 @@
 import type { Ref } from "react";
 
+import { Paw } from "@/components/paw";
+
 /** The little lines where his paw lands, and how they come and go. */
 export const SMACK: Keyframe[] = [
   { opacity: 1, scale: 0.7 },
@@ -48,6 +50,29 @@ export function Mood({ ref }: { ref?: Ref<HTMLDivElement> }) {
           <path d="m10 2 2.4 5.2 5.6.7-4.1 3.9 1 5.6L10 14.7l-4.9 2.7 1-5.6L2 7.9l5.6-.7Z" />
         </svg>
       ))}
+    </div>
+  );
+}
+
+/** How the count pops up over him when you find something, and how long it stays. */
+export const NEWS: Keyframe[] = [
+  { opacity: 0, scale: 0.4 },
+  { opacity: 1, scale: 1.12, offset: 0.05 },
+  { opacity: 1, scale: 1, offset: 0.09 },
+  { opacity: 1, scale: 1, offset: 0.92 },
+  { opacity: 0, scale: 0.9 },
+];
+export const NEWS_TIME = 3;
+
+export function News({ ref }: { ref?: Ref<HTMLDivElement> }) {
+  return (
+    <div ref={ref} className="news">
+      <div>
+        <b>
+          <Paw /> <span />
+        </b>
+        <small />
+      </div>
     </div>
   );
 }

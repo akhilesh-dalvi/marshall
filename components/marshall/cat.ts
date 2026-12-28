@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 import { BONES, EYE, EYE_RADIUS, EYE_TURN, LEGS, NOSE, REST, TAIL_TIP, buildBody, type Leg } from "./body";
-import { NOSE_COLOUR, coatMaterial, eyeMaterial, outlineMaterial, plainMaterial, shadowMaterial } from "./looks";
+import { NOSE_COLOUR, coatMaterial, crownMesh, eyeMaterial, outlineMaterial, plainMaterial, shadowMaterial } from "./looks";
 
 export type Action =
   | "stand" | "walk" | "run" | "sit" | "meow" | "loaf" | "wake" | "crouch" // getting about
@@ -163,6 +163,8 @@ export class Marshall {
   private shadow: THREE.Mesh;
   /** Only there when it is open. */
   private mouth = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), plainMaterial("#B4434A"));
+  /** Once he has earned it, and the seconds since it dropped onto his head. */
+  private crowned: { mesh: THREE.Object3D; age: number } | null = null;
   private pose: Pose = { ...STAND };
   private velocity = zeros();
   /** What is left of the last pose while he eases into a followed move. */
@@ -266,6 +268,24 @@ export class Marshall {
     for (const s of [-1, 1]) {
       stroke([local(x + 0.003, y - 0.035, 0), local(x + 0.001, y - 0.043, s * 0.017), local(x - 0.006, y - 0.044, s * 0.034), local(x - 0.018, y - 0.05, s * 0.05)], 0.0045, line);
     }
+  }
+
+  /** A crown between his ears. `falling` drops it on, otherwise he has it already. */
+  crown(falling: boolean) {
+    if (this.crowned) return;
+    const mesh = crownMesh();
+    this.bones.head.add(mesh);
+    this.crowned = { mesh, age: falling ? 0 : 1 };
+  }
+
+  /** It falls, bounces once, and stays. */
+  private settleCrown(dt: number) {
+    if (!this.crowned) return;
+    const { mesh } = this.crowned;
+    const age = (this.crowned.age += dt);
+    const above = age < 0.45 ? 0.6 * (1 - (age / 0.45) ** 2) : age < 0.7 ? 0.07 * Math.sin(((age - 0.45) / 0.25) * Math.PI) : 0;
+    mesh.position.set(0.02, 0.215 + above, 0);
+    mesh.scale.setScalar(Math.min(1, age / 0.15) * 1.2);
   }
 
   /** `unit` is how many pixels one cat unit takes up. */
@@ -388,6 +408,7 @@ export class Marshall {
     if (!(dt > 0)) return;
     this.time += dt;
     this.actionTime += dt;
+    this.settleCrown(dt);
     const hit = HIT[this.action];
     if (hit && !this.hit && this.actionTime >= hit) {
       this.hit = true;

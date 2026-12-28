@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
+import { FindsButton } from "@/components/finds-button";
 import { MarshallLayer, type Shower } from "@/components/marshall";
 import { Sheet, pageColours } from "@/components/sheet";
 import { SoundButton } from "@/components/sound-button";
@@ -264,6 +265,8 @@ export function Calendar() {
         </button>
         <SoundButton />
       </nav>
+
+      <FindsButton />
 
       <dialog ref={yearDialog} className="year" aria-label={`All of ${YEAR}`} onClose={() => setYearOpen(false)}>
         <header>

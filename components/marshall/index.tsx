@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { Mood, Smack } from "./extras";
+import type { Find } from "@/lib/finds";
+import { Mood, News, Smack } from "./extras";
 import type { Stage } from "./stage";
 
 const SHOWER = 14;
@@ -11,7 +12,7 @@ const RETRIES = [1000, 3000, 8000, 20000];
 
 export type Shower = { emoji: string; id: number; at: { x: number; y: number } };
 
-type Props = { today?: string; shower: Shower; page?: number; flipped?: boolean; above?: boolean; clue?: string };
+type Props = { today?: string; shower: Shower; page?: number; flipped?: boolean; above?: boolean; clue?: string; find?: Find };
 
 /**
  * Marshall, who lives on top of the calendar and follows the pointer.
@@ -19,15 +20,17 @@ type Props = { today?: string; shower: Shower; page?: number; flipped?: boolean;
  * on it; `shower` has him tap a date, and its emojis fall, whenever its `id` changes.
  * `page` and `flipped` are what the calendar shows, so that turning either can be heard.
  * `clue` is the id of a word he runs over to and taps now and then, until you get it.
+ * `find` is what you have found just by being on this page.
  * `above` is for while the Year view covers the page: he comes along.
  */
-export function MarshallLayer({ today, shower, page = 0, flipped = false, above = false, clue }: Props) {
+export function MarshallLayer({ today, shower, page = 0, flipped = false, above = false, clue, find }: Props) {
   const layer = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const emojis = useRef<HTMLDivElement>(null);
   const mood = useRef<HTMLDivElement>(null);
   const smack = useRef<SVGSVGElement>(null);
   const props = useRef<HTMLDivElement>(null);
+  const news = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<Stage | null>(null);
 
   useEffect(() => {
@@ -44,11 +47,12 @@ export function MarshallLayer({ today, shower, page = 0, flipped = false, above 
     const arrive = async () => {
       // Three.js and Matter.js are only fetched once the calendar has loaded.
       const { Stage } = await import("./stage");
-      if (gone || !canvas.current || !emojis.current || !mood.current || !smack.current || !props.current) return;
+      if (gone || !canvas.current || !emojis.current || !mood.current || !smack.current || !props.current || !news.current) return;
       const next = await Stage.create(canvas.current, emojis.current, {
         mood: mood.current,
         smack: smack.current,
         props: props.current,
+        news: news.current,
       });
       if (gone) return next.dispose();
       live = next;
@@ -96,6 +100,10 @@ export function MarshallLayer({ today, shower, page = 0, flipped = false, above 
   useEffect(() => stage?.setAbove(above), [stage, above]);
   useEffect(() => stage?.hint(clue ? document.getElementById(clue) : null), [stage, clue]);
 
+  useEffect(() => {
+    if (find) stage?.found(find);
+  }, [stage, find]);
+
   const showing = useRef({ page, flipped });
   useEffect(() => {
     const before = showing.current;
@@ -112,6 +120,7 @@ export function MarshallLayer({ today, shower, page = 0, flipped = false, above 
         <canvas ref={canvas} />
         <Mood ref={mood} />
         <Smack ref={smack} />
+        <News ref={news} />
       </div>
     </>
   );
