@@ -11,6 +11,8 @@ import { Zoomies } from "./zoomies";
 const RUN = 4.2; // cat units a second
 /** His sprint, in pixels a second for each pixel of his size: a wide screen in about a second. */
 const SPRINT = 13.5;
+/** Most seconds he spends running to something you tapped. */
+const TAP_RUN = 0.5;
 /** Seconds after the pointer stops before he turns round to look at you. */
 const TURN_AFTER = 0.3;
 
@@ -27,7 +29,7 @@ const NEXT_ZOOMIES = [25, 60];
 /** Then he has worn himself out, until the pointer moves again. */
 const MOST_ZOOMIES = 4;
 /** Milliseconds a button waits for his paw. After that it works without him. */
-const PATIENCE = 800;
+const PATIENCE = 1000;
 /** Seconds the emojis are left alone before he can't stand the mess. */
 const TIDY_AFTER = 10;
 /** How far he is turned from side-on when he stands still, in radians. */
@@ -115,6 +117,8 @@ export class Stage {
   private pounce: Paw | null = null;
   private lastPress = -Infinity;
   private pressedAt = -Infinity;
+  /** His top speed on the way to a click. */
+  private rush = Infinity;
   /** The toolbar's top edge, while the pointer is over it. */
   private perch: number | null = null;
   /** Where to go back to after pressing a button for a finger. */
@@ -372,6 +376,11 @@ export class Stage {
     const twice = event.button === 0 && !right && event.timeStamp - this.lastPress < 350;
     this.lastPress = twice ? -Infinity : event.timeStamp;
     this.pressedAt = performance.now();
+    // A cursor has brought him along with it. A finger comes down out of nowhere,
+    // so he has to run there, and be seen running.
+    const spot = this.inside(this.beside({ x: event.clientX, y: event.clientY }));
+    const distance = Math.hypot(spot.x - this.at.x, spot.y - this.at.y) / this.unit;
+    this.rush = event.pointerType === "touch" ? Math.max(11, distance / TAP_RUN) : Infinity;
     this.pounce = twice || event.button === 1 ? "both" : right ? "R" : "L";
   };
 
@@ -680,7 +689,7 @@ smack.animate(SMACK, SMACK_TIME);
       // From far away that would be a teleport, so he has a top speed: a flat-out run.
       const across = Math.hypot(wx, wz * GROUND);
       // When you have clicked something, he gets there as fast as it takes.
-      const limit = this.pounce ? 1 : Math.min(1, SPRINT / across);
+      const limit = Math.min(1, (this.pounce ? this.rush : SPRINT) / across);
       wx *= limit;
       wz *= limit;
       // Setting off takes a moment. Turning and slowing down are quicker.
