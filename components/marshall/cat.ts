@@ -384,6 +384,8 @@ export class Marshall {
 
   /** Moves him on without drawing. */
   advance(dt: number, speed = 0) {
+    // Speeds are worked out by dividing by it, and one bad number would never leave him.
+    if (!(dt > 0)) return;
     this.time += dt;
     this.actionTime += dt;
     const hit = HIT[this.action];

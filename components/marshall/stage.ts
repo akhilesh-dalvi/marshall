@@ -541,7 +541,9 @@ export class Stage {
     this.frame = requestAnimationFrame(this.tick);
     // Breathing in his sleep doesn't need sixty pictures a second.
     if (this.cat.current === "loaf" && this.still > 1 && !this.emojis.count && !this.toy?.moving && now - this.last < 45) return;
-    const dt = Math.min(0.05, (now - (this.last || now)) / 1000);
+    const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 1 / 60;
+    // Some browsers give two frames the same time. Nothing has happened, then.
+    if (dt <= 0) return;
     this.last = now;
     this.still += dt;
     this.rest -= dt;

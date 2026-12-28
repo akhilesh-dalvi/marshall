@@ -6,6 +6,8 @@ import { Mood, Smack } from "./extras";
 import type { Stage } from "./stage";
 
 const SHOWER = 14;
+/** Milliseconds before he tries again, if something stopped him from coming. */
+const RETRIES = [1000, 3000, 8000, 20000];
 
 export type Shower = { emoji: string; id: number; at: { x: number; y: number } };
 
@@ -32,6 +34,7 @@ export function MarshallLayer({ today, shower, page = 0, flipped = false, above 
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let live: Stage | null = null;
     let gone = false;
+    let retry: number | undefined;
     const fit = () => {
       const { innerWidth, innerHeight } = window;
       // On a phone the toolbar fills the bottom edge, so things land on top of it.
@@ -52,13 +55,20 @@ export function MarshallLayer({ today, shower, page = 0, flipped = false, above 
       fit();
       setStage(next);
     };
-    // Without 3D the calendar simply has no cat.
-    const start = () => void arrive().catch(() => {});
+    // The connection may drop, or the graphics not be ready yet. If it keeps
+    // failing there is no 3D here, and the calendar simply has no cat.
+    const attempt = (tries: number) => {
+      arrive().catch(() => {
+        if (!gone && tries < RETRIES.length) retry = window.setTimeout(() => attempt(tries + 1), RETRIES[tries]);
+      });
+    };
+    const start = () => attempt(0);
     if (document.readyState === "complete") start();
     else window.addEventListener("load", start, { once: true });
     window.addEventListener("resize", fit);
     return () => {
       gone = true;
+      clearTimeout(retry);
       window.removeEventListener("load", start);
       window.removeEventListener("resize", fit);
       live?.dispose();
